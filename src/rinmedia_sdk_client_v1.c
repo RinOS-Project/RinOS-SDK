@@ -1,5 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /* Public SDK media-object adapters for authenticated media services. */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 202405L
+#endif
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE 1
+#endif
 #include "rinmedia_sdk_client_v1.h"
 #include <rin/internal/imagedecoder_ipc_v1.h>
 

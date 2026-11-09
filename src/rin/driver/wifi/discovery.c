@@ -847,3 +847,40 @@ RinWifiDiscoveryStatus rin_wifi_discovery_admit_v2(
     wifi_zero(&evidence, sizeof(evidence));
     return status;
 }
+
+RinWifiDiscoveryStatus rin_wifi_discovery_admit_scan_result_v1(
+    const uint8_t* frame, uint32_t frame_size,
+    const RinWifiDiscoverySignalV1* signal,
+    RinWifiDiscoveryScanResultV1* result_out)
+{
+    RinWifiDiscoveryScanResultV1 candidate;
+    RinWifiDiscoveryStatus status;
+
+    if (result_out == NULL) return RIN_WIFI_DISCOVERY_INVALID_ARGUMENT;
+    if (wifi_ranges_overlap(frame, frame_size, result_out,
+                            sizeof(*result_out)) ||
+        wifi_ranges_overlap(signal, signal ? sizeof(*signal) : 0u,
+                            result_out, sizeof(*result_out)))
+        return RIN_WIFI_DISCOVERY_INVALID_ARGUMENT;
+    wifi_zero(result_out, sizeof(*result_out));
+    if (!rin_wifi_discovery_signal_v1_valid(signal))
+        return RIN_WIFI_DISCOVERY_INVALID_ARGUMENT;
+
+    wifi_zero(&candidate, sizeof(candidate));
+    status = rin_wifi_discovery_admit(
+        frame, frame_size,
+        (signal->flags & RIN_WIFI_DISCOVERY_SIGNAL_RSSI_VALID) != 0u
+            ? signal->signal_dbm : 0,
+        &candidate.network);
+    if (status == RIN_WIFI_DISCOVERY_OK) {
+        candidate.struct_size = sizeof(candidate);
+        candidate.version = RIN_WIFI_DISCOVERY_SCAN_RESULT_V1_VERSION;
+        candidate.signal = *signal;
+        candidate.network.signal_dbm = signal->signal_dbm;
+        *result_out = candidate;
+    } else {
+        wifi_zero(result_out, sizeof(*result_out));
+    }
+    wifi_zero(&candidate, sizeof(candidate));
+    return status;
+}

@@ -12,6 +12,31 @@
 
 #include <rin/syscall_abi.h>
 
+/* The split SDK links the product stdio owner alongside this bootstrap.
+ * Keep the bootstrap's compact FILE implementation available internally
+ * without exporting duplicate standard stdio names from the same RLL. */
+#if defined(RINSDK_SPLIT_BUILD)
+#define fopen rincrt_bootstrap_fopen
+#define fclose rincrt_bootstrap_fclose
+#define fread rincrt_bootstrap_fread
+#define fwrite rincrt_bootstrap_fwrite
+#define fgets rincrt_bootstrap_fgets
+#define fseek rincrt_bootstrap_fseek
+#define ftell rincrt_bootstrap_ftell
+#define feof rincrt_bootstrap_feof
+#define ferror rincrt_bootstrap_ferror
+#define fputc rincrt_bootstrap_public_fputc
+#define fputs rincrt_bootstrap_public_fputs
+#define vsnprintf rincrt_bootstrap_vsnprintf
+#define snprintf rincrt_bootstrap_snprintf
+#define vfprintf rincrt_bootstrap_vfprintf
+#define fprintf rincrt_bootstrap_fprintf
+#define printf rincrt_bootstrap_printf
+#define perror rincrt_bootstrap_perror
+#define remove rincrt_bootstrap_remove
+#define rename rincrt_bootstrap_rename
+#endif
+
 extern void* rin_user_allocator_malloc(size_t size);
 extern void rin_user_allocator_free(void* pointer);
 extern void* rin_user_allocator_realloc(void* pointer, size_t size);
@@ -630,6 +655,22 @@ static intptr_t rincrt_raw_syscall6(uintptr_t number, uintptr_t first,
         : "memory");
 #endif
     return result;
+}
+
+/* Public SDK syscall() is the raw native syscall ABI used by typed RinOS
+ * wrappers. The native syscall ABI has six word argument slots; handlers
+ * ignore unused slots, matching the conventional variadic syscall entry. */
+long int syscall(long int syscall_number __attribute__((unused)), ...)
+{
+    uintptr_t arguments[6];
+    va_list values;
+    va_start(values, syscall_number);
+    for (unsigned int index = 0u; index < 6u; ++index)
+        arguments[index] = (uintptr_t)va_arg(values, uintptr_t);
+    va_end(values);
+    return (long int)rincrt_raw_syscall6(
+        (uintptr_t)syscall_number, arguments[0], arguments[1], arguments[2],
+        arguments[3], arguments[4], arguments[5]);
 }
 #endif
 
@@ -1512,14 +1553,21 @@ static int rincrt_write_all(FILE* stream, const char* text, size_t length)
     return fwrite(text, 1u, length, stream) == length ? 0 : -1;
 }
 
-int fputc(int character, FILE* stream)
+static int rincrt_bootstrap_fputc(int character, FILE* stream)
 {
     unsigned char value = (unsigned char)character;
     return rincrt_write_all(stream, (const char*)&value, 1u) == 0
         ? (int)value : RINCRT_EOF;
 }
 
-int fputs(const char* text, FILE* stream)
+#if !defined(RINSDK_SPLIT_BUILD)
+int fputc(int character, FILE* stream)
+{
+    return rincrt_bootstrap_fputc(character, stream);
+}
+#endif
+
+static int rincrt_bootstrap_fputs(const char* text, FILE* stream)
 {
     if (!text || !stream) {
         g_rincrt_errno = RINCRT_EINVAL;
@@ -1528,6 +1576,13 @@ int fputs(const char* text, FILE* stream)
     return rincrt_write_all(stream, text, strlen(text)) == 0
         ? 0 : RINCRT_EOF;
 }
+
+#if !defined(RINSDK_SPLIT_BUILD)
+int fputs(const char* text, FILE* stream)
+{
+    return rincrt_bootstrap_fputs(text, stream);
+}
+#endif
 
 typedef struct RinCrtFormatOutput {
     char* buffer;
@@ -1773,11 +1828,11 @@ void perror(const char* text)
     else if (g_rincrt_errno == RINCRT_EMFILE) message = "too many open files";
     else if (g_rincrt_errno == RINCRT_ERANGE) message = "result out of range";
     if (text && *text) {
-        (void)fputs(text, &g_rincrt_stderr);
-        (void)fputs(": ", &g_rincrt_stderr);
+        (void)rincrt_bootstrap_fputs(text, &g_rincrt_stderr);
+        (void)rincrt_bootstrap_fputs(": ", &g_rincrt_stderr);
     }
-    (void)fputs(message, &g_rincrt_stderr);
-    (void)fputc('\n', &g_rincrt_stderr);
+    (void)rincrt_bootstrap_fputs(message, &g_rincrt_stderr);
+    (void)rincrt_bootstrap_fputc('\n', &g_rincrt_stderr);
 }
 
 int remove(const char* path)
