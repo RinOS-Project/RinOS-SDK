@@ -89,6 +89,8 @@ enum {
      * minute-based compatibility ABI. */
     RIN_ICU_CMD_TIME_ZONE_OFFSET_SECONDS_V2 = 136,
     RIN_ICU_CMD_TIME_ZONE_LOCAL_OFFSETS_SECONDS_V2 = 137,
+    RIN_ICU_CMD_TIME_ZONE_TZDB_CATALOG_V1 = 138,
+    RIN_ICU_CMD_TIME_ZONE_SNAPSHOT_V1 = 139,
 
     RIN_ICU_CMD_DESTROY_HANDLE_V1 = 96
 };
@@ -488,6 +490,14 @@ typedef struct RIN_ICU_ABI_PACKED RinIcuTimeZoneTransitionResponse {
     int64_t transition_epoch_ms;
 } RinIcuTimeZoneTransitionResponse;
 
+/* Return one zone's immutable transition snapshot only when it belongs to the
+ * caller's previously observed catalog generation. */
+typedef struct RIN_ICU_ABI_PACKED RinIcuTimeZoneSnapshotRequestV1 {
+    uint32_t time_zone_len;
+    uint32_t reserved0;
+    uint64_t generation;
+} RinIcuTimeZoneSnapshotRequestV1;
+
 static inline int rin_icu_status_known_v2(int32_t status)
 {
     switch (status) {
@@ -547,6 +557,8 @@ static inline int rin_icu_command_known_v2(uint32_t command)
     case RIN_ICU_CMD_TIME_ZONE_LOCAL_OFFSETS_V1:
     case RIN_ICU_CMD_TIME_ZONE_OFFSET_SECONDS_V2:
     case RIN_ICU_CMD_TIME_ZONE_LOCAL_OFFSETS_SECONDS_V2:
+    case RIN_ICU_CMD_TIME_ZONE_TZDB_CATALOG_V1:
+    case RIN_ICU_CMD_TIME_ZONE_SNAPSHOT_V1:
     case RIN_ICU_CMD_DESTROY_HANDLE_V1:
         return 1;
     default:
@@ -656,6 +668,8 @@ RIN_ICU_STATIC_ASSERT(rin_icu_timezone_transition_request_size_is_stable,
                       sizeof(RinIcuTimeZoneTransitionRequest) == 28u);
 RIN_ICU_STATIC_ASSERT(rin_icu_timezone_transition_response_size_is_stable,
                       sizeof(RinIcuTimeZoneTransitionResponse) == 8u);
+RIN_ICU_STATIC_ASSERT(rin_icu_timezone_snapshot_request_v1_size_is_stable,
+                      sizeof(RinIcuTimeZoneSnapshotRequestV1) == 16u);
 
 RIN_ICU_STATIC_ASSERT(rin_icu_header_magic_offset_is_stable,
                       offsetof(RinIcuMsgHeader, magic) == 0u);
