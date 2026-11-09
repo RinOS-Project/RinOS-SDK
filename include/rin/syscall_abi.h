@@ -2611,6 +2611,14 @@ static inline uint32_t rin_syscall_arch_combine_support(
 #define RIN_SYS_HID_INPUT_PROVIDER_CALL_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_HID_INPUT_PROVIDER_CALL_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 
+/* file. */
+/* Writes only data pages intersecting the byte range. nbytes=0 extends to EOF; completion is range-scoped and does not imply metadata or device-cache durability. */
+#define RIN_SYS_SYNC_FILE_RANGE             0x80DCu
+/* SYNC_FILE_RANGE availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
+#define RIN_SYS_SYNC_FILE_RANGE_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_SYNC_FILE_RANGE_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_SYNC_FILE_RANGE_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+
 /* Returns UNKNOWN for syscall numbers outside this declared availability table. */
 static inline uint32_t rin_syscall_arch_support(
     uint32_t syscall_number, uint32_t mode)
@@ -5766,6 +5774,13 @@ static inline uint32_t rin_syscall_arch_support(
         case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_HID_INPUT_PROVIDER_CALL_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
         default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
         }
+    case RIN_SYS_SYNC_FILE_RANGE:
+        switch (mode) {
+        case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_SYNC_FILE_RANGE_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_SYNC_FILE_RANGE_SUPPORT_X86_64_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_SYNC_FILE_RANGE_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
+        default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
+        }
     default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
     }
 }
@@ -5808,5 +5823,9 @@ static inline uint32_t rin_syscall_arch_support(
 #define RIN_QUOTACTL_WARNING_INODE_SOFT     2u
 #define RIN_QUOTACTL_WARNING_BLOCK_GRACE_EXPIRED 4u
 #define RIN_QUOTACTL_WARNING_INODE_GRACE_EXPIRED 8u
+
+#define RIN_SYNC_FILE_RANGE_WAIT_BEFORE     1u
+#define RIN_SYNC_FILE_RANGE_WRITE           2u
+#define RIN_SYNC_FILE_RANGE_WAIT_AFTER      4u
 
 #endif /* RIN_SDK_SYSCALL_ABI_H */
