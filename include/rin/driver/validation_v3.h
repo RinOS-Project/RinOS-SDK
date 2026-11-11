@@ -61,9 +61,10 @@ static inline int rin_ndrv_v3_api_valid(const RinDriverApiV3* api,
          (api->device_dma_stop != NULL))) {
         return 0;
     }
-    for (uint32_t index = 0u; index < 2u; ++index) {
-        if (api->reserved[index] != 0u) return 0;
-    }
+    /* reserved[0] aliases get_stop_reason in the ABI-minor-4 extension.
+     * There is no second reserved slot in the current API layout. Treating
+     * the callback as reserved rejects every modern runtime that exposes it,
+     * while reading reserved[1] walks past the API table. */
     if (!rin_ndrv_v3_context_reserved_valid(context)) return 0;
 #if UINTPTR_MAX == UINT32_MAX
     if (api->dma_allocate_padding != 0u ||
