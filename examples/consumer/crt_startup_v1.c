@@ -169,7 +169,7 @@ __attribute__((naked, noreturn)) void _start(void)
         "mov %esp, %eax\n"
         "andl $-16, %esp\n"
         "sub $12, %esp\n"
-        "push %eax\n"
+        "pushl %eax\n"
         "call __rin_sdk_start_from_initial_stack\n"
         "ud2\n");
 #else
