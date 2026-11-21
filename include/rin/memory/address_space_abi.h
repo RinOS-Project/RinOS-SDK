@@ -14,6 +14,10 @@
  * dereferenceable mapping. */
 #define RIN_USER_ADDR_BASE 0x0000000000010000ULL
 
+/* Exclusive upper bound for x86 compatibility processes on both native
+ * x86 and x86_64 compat32. */
+#define RIN_USER32_MMAP_TOP_EXCLUSIVE 0x00000000C0000000ULL
+
 /* Exclusive upper bound for the canonical x86_64 user address space. */
 #define RIN_USER_ADDR_TOP_EXCLUSIVE 0x0000800000000000ULL
 

@@ -9,12 +9,25 @@
 
 /* NPU is an independent compute device class. Its command and buffer ABI is
  * separate from display/GPU drawing operations. All handles in this contract
- * are opaque and scoped to one kernel-created context. */
+ * are opaque and scoped to one kernel-created context. ABI 1.2 adds the
+ * bounded AMD XDNA command and process-SVA host-import callbacks. */
 #define RIN_DRIVER_V3_NPU_ABI_VERSION UINT32_C(0x00010000)
+#define RIN_DRIVER_V3_NPU_ABI_VERSION_1_1 UINT32_C(0x00010001)
+#define RIN_DRIVER_V3_NPU_ABI_VERSION_1_2 UINT32_C(0x00010002)
 #define RIN_DRIVER_V3_NPU_OPS_VERSION UINT32_C(0x00010000)
+#define RIN_DRIVER_V3_NPU_OPS_VERSION_1_1 UINT32_C(0x00010001)
+#define RIN_DRIVER_V3_NPU_OPS_VERSION_1_2 UINT32_C(0x00010002)
 #define RIN_DRIVER_V3_NPU_BUFFER_INFO_V1_VERSION UINT32_C(0x00010000)
 #define RIN_DRIVER_V3_NPU_BUFFER_INFO_DEVICE_ADDRESS_VERSION \
     UINT32_C(0x00010001)
+#define RIN_DRIVER_V3_NPU_AMDXDNA_COMMAND_VERSION UINT32_C(0x00010000)
+#define RIN_DRIVER_V3_NPU_AMDXDNA_COMMAND_VERSION_1_1 UINT32_C(0x00010001)
+#define RIN_DRIVER_V3_NPU_AMDXDNA_COMMAND_PARTIAL_ELF UINT32_C(2)
+#define RIN_DRIVER_V3_NPU_AMDXDNA_COMMAND_DPU_CHAIN UINT32_C(3)
+#define RIN_DRIVER_V3_NPU_AMDXDNA_MAX_COMMAND_ARGUMENTS UINT32_C(26)
+#define RIN_DRIVER_V3_NPU_AMDXDNA_MAX_CHAIN_ENTRIES UINT32_C(16)
+#define RIN_DRIVER_V3_NPU_AMDXDNA_MAX_CHAIN_COMMAND_BYTES UINT32_C(2072)
+#define RIN_DRIVER_V3_NPU_AMDXDNA_HOST_BUFFER_CHUNK_BYTES UINT32_C(32768)
 #define RIN_DRIVER_V3_NPU_MAX_SUBMIT_BUFFERS UINT32_C(64)
 #define RIN_DRIVER_V3_NPU_MAX_EVENTS UINT32_C(128)
 
@@ -40,7 +53,22 @@
 #define RIN_DRIVER_V3_NPU_CAP_RESET UINT64_C(0x0000000000000020)
 #define RIN_DRIVER_V3_NPU_CAP_POWER_CONTROL UINT64_C(0x0000000000000040)
 #define RIN_DRIVER_V3_NPU_CAP_DEVICE_ADDRESS UINT64_C(0x0000000000000080)
-#define RIN_DRIVER_V3_NPU_CAPABILITY_MASK UINT64_C(0x00000000000000ff)
+#define RIN_DRIVER_V3_NPU_CAP_PROCESS_PASID UINT64_C(0x0000000000000100)
+#define RIN_DRIVER_V3_NPU_CAP_SVA_HOST_IMPORT UINT64_C(0x0000000000000200)
+#define RIN_DRIVER_V3_NPU_CAPABILITY_MASK UINT64_C(0x00000000000003ff)
+#define RIN_DRIVER_V3_NPU_CONTEXT_OWNER_HAS_PASID UINT32_C(0x00000001)
+
+/* NPU ABI 1.1 uses capabilities.reserved[0] as an operation bitmap. The
+ * structure size and every existing field offset stay unchanged. ABI 1.0
+ * retains its original contract where every operation is mandatory. */
+#define RIN_DRIVER_V3_NPU_OP_CONTEXTS UINT64_C(0x0000000000000001)
+#define RIN_DRIVER_V3_NPU_OP_BUFFERS UINT64_C(0x0000000000000002)
+#define RIN_DRIVER_V3_NPU_OP_QUEUES UINT64_C(0x0000000000000004)
+#define RIN_DRIVER_V3_NPU_OP_SUBMIT UINT64_C(0x0000000000000008)
+#define RIN_DRIVER_V3_NPU_OP_CANCEL UINT64_C(0x0000000000000010)
+#define RIN_DRIVER_V3_NPU_OP_RESET UINT64_C(0x0000000000000020)
+#define RIN_DRIVER_V3_NPU_OP_SET_POWER UINT64_C(0x0000000000000040)
+#define RIN_DRIVER_V3_NPU_OP_MASK UINT64_C(0x000000000000007f)
 
 #define RIN_DRIVER_V3_NPU_BUFFER_READ UINT32_C(0x00000001)
 #define RIN_DRIVER_V3_NPU_BUFFER_WRITE UINT32_C(0x00000002)
@@ -129,14 +157,18 @@ typedef struct RinDriverV3NpuCapabilitiesV1 {
  * never copies it from user memory. process_token is an unforgeable broker
  * handle; process_generation prevents PID reuse and context_generation is
  * freshly minted for each context. Drivers associate all child objects and
- * fences with this owner and reject cross-context references. */
+ * fences with this owner and reject cross-context references. A driver that
+ * advertises PROCESS_PASID receives the kernel-issued PASID here; it must
+ * never allocate or accept a PASID from a caller. */
 typedef struct RinDriverV3NpuContextOwnerV1 {
     uint32_t struct_size;
     uint32_t version;
     uint64_t process_token;
     uint64_t process_generation;
     uint64_t context_generation;
-    uint64_t reserved[2];
+    uint32_t process_pasid;
+    uint32_t flags;
+    uint64_t reserved[1];
 } RinDriverV3NpuContextOwnerV1;
 
 typedef struct RinDriverV3NpuContextConfigV1 {
@@ -213,6 +245,53 @@ typedef struct RinDriverV3NpuSubmitV1 {
     uint64_t reserved[2];
 } RinDriverV3NpuSubmitV1;
 
+/* Kernel-copied AMD XDNA partial-ELF command payload. Buffer references stay
+ * opaque in the public submit call; instruction_resource_index selects one
+ * of that submit's checked references, and the driver resolves it to the
+ * kernel-issued SVA mapping before constructing the firmware request. */
+#if defined(__GNUC__) || defined(__clang__)
+#define RIN_DRIVER_NPU_PACKED __attribute__((packed))
+#else
+#define RIN_DRIVER_NPU_PACKED
+#endif
+typedef struct RIN_DRIVER_NPU_PACKED RinDriverV3NpuAmdXdnaCommandV1 {
+    uint32_t struct_size;
+    uint32_t version;
+    uint32_t type;
+    uint32_t engine_id;
+    uint32_t instruction_resource_index;
+    uint32_t instruction_property_count;
+    uint32_t argument_count;
+    uint32_t reserved0;
+    uint64_t instruction_offset_bytes;
+    uint32_t instruction_size_bytes;
+    uint32_t reserved1;
+    uint32_t arguments[RIN_DRIVER_V3_NPU_AMDXDNA_MAX_COMMAND_ARGUMENTS];
+} RinDriverV3NpuAmdXdnaCommandV1;
+
+/* Chain command bytes are stored in the mapped host buffer. The header is
+ * followed by entry_count variable-size slots. Each slot consists of the
+ * fixed header below and argument_count little-endian uint32 arguments, in
+ * the same layout consumed by Phoenix MERT's CHAIN_EXEC_DPU request. */
+typedef struct RIN_DRIVER_NPU_PACKED RinDriverV3NpuAmdXdnaChainCommandV1 {
+    uint32_t struct_size;
+    uint32_t version;
+    uint32_t type;
+    uint32_t engine_id;
+    uint32_t entry_count;
+    uint32_t reserved0;
+} RinDriverV3NpuAmdXdnaChainCommandV1;
+
+typedef struct RIN_DRIVER_NPU_PACKED
+    RinDriverV3NpuAmdXdnaChainSlotHeaderV1 {
+    uint64_t instruction_buffer_address;
+    uint32_t instruction_size_bytes;
+    uint32_t instruction_property_count;
+    uint32_t engine_id;
+    uint32_t argument_count;
+} RinDriverV3NpuAmdXdnaChainSlotHeaderV1;
+#undef RIN_DRIVER_NPU_PACKED
+
 typedef struct RinDriverV3NpuFenceV1 {
     uint64_t value;
     uint64_t generation;
@@ -276,6 +355,13 @@ typedef RinDriverV3Result (*RinDriverV3NpuBufferCreateFn)(
     uint64_t context_generation,
     const RinDriverV3NpuBufferCreateV1* request,
     RinDriverV3NpuBufferInfoV1* buffer);
+/* SVA host import receives the registration base from the kernel memory
+ * broker, never from a user-supplied buffer-create request. */
+typedef RinDriverV3Result (*RinDriverV3NpuBufferCreateSvaFn)(
+    uint64_t driver_context, uint64_t context_handle,
+    uint64_t context_generation,
+    const RinDriverV3NpuBufferCreateV1* request,
+    uint64_t host_address, RinDriverV3NpuBufferInfoV1* buffer);
 typedef RinDriverV3Result (*RinDriverV3NpuBufferDestroyFn)(
     uint64_t driver_context, uint64_t context_handle,
     uint64_t context_generation, uint64_t buffer_handle,
@@ -293,6 +379,15 @@ typedef RinDriverV3Result (*RinDriverV3NpuSubmitFn)(
     uint64_t driver_context, uint64_t context_handle,
     uint64_t context_generation, uint64_t queue_handle,
     uint64_t queue_generation, const RinDriverV3NpuSubmitV1* request,
+    const RinDriverV3NpuBufferRefV1* resources, uint32_t resource_count,
+    RinDriverV3NpuFenceV1* fence);
+/* Version 1.2 operation for backends that translate a bounded, kernel-copied
+ * command payload before sending it to device firmware. */
+typedef RinDriverV3Result (*RinDriverV3NpuSubmitCommandFn)(
+    uint64_t driver_context, uint64_t context_handle,
+    uint64_t context_generation, uint64_t queue_handle,
+    uint64_t queue_generation, const RinDriverV3NpuSubmitV1* request,
+    const void* command_bytes, uint32_t command_length,
     const RinDriverV3NpuBufferRefV1* resources, uint32_t resource_count,
     RinDriverV3NpuFenceV1* fence);
 typedef RinDriverV3Result (*RinDriverV3NpuPollEventsFn)(
@@ -368,14 +463,24 @@ typedef struct RinDriverV3NpuOps {
 #if UINTPTR_MAX == UINT32_MAX
     uint32_t remove_padding;
 #endif
-    uint64_t reserved[4];
+    RinDriverV3NpuBufferCreateSvaFn buffer_create_sva;
+#if UINTPTR_MAX == UINT32_MAX
+    uint32_t buffer_create_sva_padding;
+#endif
+    RinDriverV3NpuSubmitCommandFn submit_command;
+#if UINTPTR_MAX == UINT32_MAX
+    uint32_t submit_command_padding;
+#endif
+    uint64_t reserved[2];
 } RinDriverV3NpuOps;
 
 static inline int rin_driver_v3_npu_identity_valid(
     const RinDriverV3NpuIdentityV1* identity)
 {
     if (!identity || identity->struct_size != sizeof(*identity) ||
-        identity->version != RIN_DRIVER_V3_NPU_ABI_VERSION ||
+        (identity->version != RIN_DRIVER_V3_NPU_ABI_VERSION &&
+         identity->version != RIN_DRIVER_V3_NPU_ABI_VERSION_1_1 &&
+         identity->version != RIN_DRIVER_V3_NPU_ABI_VERSION_1_2) ||
         identity->flags != 0u || identity->vendor_id == 0u ||
         identity->device_id == 0u ||
         identity->engine_count == 0u || identity->device_generation == 0u ||
@@ -388,36 +493,116 @@ static inline int rin_driver_v3_npu_identity_valid(
 static inline int rin_driver_v3_npu_capabilities_valid(
     const RinDriverV3NpuCapabilitiesV1* capabilities)
 {
-    return capabilities && capabilities->struct_size == sizeof(*capabilities) &&
-           capabilities->version == RIN_DRIVER_V3_NPU_ABI_VERSION &&
-           (capabilities->flags & ~RIN_DRIVER_V3_NPU_CAPABILITY_MASK) == 0u &&
-           capabilities->max_contexts != 0u &&
-           capabilities->max_queues_per_context != 0u &&
-           capabilities->max_buffers_per_context != 0u &&
-           capabilities->max_inflight_submissions != 0u &&
-           capabilities->max_fault_events <= RIN_DRIVER_V3_NPU_MAX_EVENTS &&
-           capabilities->max_dma_segments != 0u &&
-           capabilities->max_command_bytes != 0u &&
-           capabilities->address_bits >= 32u &&
-           capabilities->address_bits <= 64u &&
-           capabilities->max_buffer_bytes != 0u &&
-           capabilities->supported_data_types != 0u &&
-           (capabilities->supported_data_types &
-            ~RIN_DRIVER_V3_NPU_DATA_TYPE_MASK) == 0u &&
-           (((capabilities->flags & RIN_DRIVER_V3_NPU_CAP_FAULT_EVENTS) !=
-             0u) == (capabilities->max_fault_events != 0u)) &&
-           capabilities->reserved[0] == 0u &&
-           capabilities->reserved[1] == 0u;
+    if (!capabilities ||
+        capabilities->struct_size != sizeof(*capabilities) ||
+        (capabilities->version != RIN_DRIVER_V3_NPU_ABI_VERSION &&
+         capabilities->version != RIN_DRIVER_V3_NPU_ABI_VERSION_1_1 &&
+         capabilities->version != RIN_DRIVER_V3_NPU_ABI_VERSION_1_2) ||
+        (capabilities->flags & ~RIN_DRIVER_V3_NPU_CAPABILITY_MASK) != 0u ||
+        capabilities->max_fault_events > RIN_DRIVER_V3_NPU_MAX_EVENTS ||
+        capabilities->address_bits < 32u ||
+        capabilities->address_bits > 64u ||
+        (capabilities->supported_data_types &
+         ~RIN_DRIVER_V3_NPU_DATA_TYPE_MASK) != 0u ||
+        (((capabilities->flags & RIN_DRIVER_V3_NPU_CAP_FAULT_EVENTS) !=
+          0u) != (capabilities->max_fault_events != 0u)))
+        return 0;
+    if (capabilities->version == RIN_DRIVER_V3_NPU_ABI_VERSION)
+        return capabilities->max_contexts != 0u &&
+               capabilities->max_queues_per_context != 0u &&
+               capabilities->max_buffers_per_context != 0u &&
+               capabilities->max_inflight_submissions != 0u &&
+               capabilities->max_dma_segments != 0u &&
+               capabilities->max_command_bytes != 0u &&
+               capabilities->max_buffer_bytes != 0u &&
+               capabilities->supported_data_types != 0u &&
+               capabilities->reserved[0] == 0u &&
+               capabilities->reserved[1] == 0u;
+    if ((capabilities->flags &
+         RIN_DRIVER_V3_NPU_CAP_SVA_HOST_IMPORT) != 0u &&
+        (capabilities->version !=
+             RIN_DRIVER_V3_NPU_ABI_VERSION_1_2 ||
+         (capabilities->flags &
+             (RIN_DRIVER_V3_NPU_CAP_HOST_IMPORT |
+              RIN_DRIVER_V3_NPU_CAP_PROCESS_PASID |
+              RIN_DRIVER_V3_NPU_CAP_DEVICE_ADDRESS)) !=
+             (RIN_DRIVER_V3_NPU_CAP_HOST_IMPORT |
+              RIN_DRIVER_V3_NPU_CAP_PROCESS_PASID |
+              RIN_DRIVER_V3_NPU_CAP_DEVICE_ADDRESS)))
+        return 0;
+    if ((capabilities->reserved[0] &
+         ~RIN_DRIVER_V3_NPU_OP_MASK) != 0u ||
+        capabilities->reserved[1] != 0u)
+        return 0;
+    {
+        const uint64_t operations = capabilities->reserved[0];
+        return ((operations & RIN_DRIVER_V3_NPU_OP_CONTEXTS) != 0u) ==
+                   (capabilities->max_contexts != 0u) &&
+               ((operations & RIN_DRIVER_V3_NPU_OP_QUEUES) != 0u) ==
+                   (capabilities->max_queues_per_context != 0u) &&
+               ((operations & RIN_DRIVER_V3_NPU_OP_BUFFERS) != 0u) ==
+                   (capabilities->max_buffers_per_context != 0u) &&
+               ((operations & RIN_DRIVER_V3_NPU_OP_SUBMIT) != 0u) ==
+                   (capabilities->max_inflight_submissions != 0u) &&
+               ((operations & RIN_DRIVER_V3_NPU_OP_BUFFERS) != 0u) ==
+                   (capabilities->max_dma_segments != 0u) &&
+               ((operations & RIN_DRIVER_V3_NPU_OP_SUBMIT) != 0u) ==
+                   (capabilities->max_command_bytes != 0u) &&
+               ((operations & RIN_DRIVER_V3_NPU_OP_BUFFERS) != 0u) ==
+                   (capabilities->max_buffer_bytes != 0u) &&
+               ((operations & RIN_DRIVER_V3_NPU_OP_SUBMIT) != 0u) ==
+                   (capabilities->supported_data_types != 0u) &&
+               (((capabilities->flags & RIN_DRIVER_V3_NPU_CAP_CANCEL) !=
+                 0u) ==
+                ((operations & RIN_DRIVER_V3_NPU_OP_CANCEL) != 0u)) &&
+               (((capabilities->flags & RIN_DRIVER_V3_NPU_CAP_RESET) !=
+                 0u) ==
+                ((operations & RIN_DRIVER_V3_NPU_OP_RESET) != 0u)) &&
+               (((capabilities->flags &
+                  RIN_DRIVER_V3_NPU_CAP_POWER_CONTROL) != 0u) ==
+                ((operations & RIN_DRIVER_V3_NPU_OP_SET_POWER) != 0u)) &&
+               (((operations & RIN_DRIVER_V3_NPU_OP_BUFFERS) == 0u) ||
+                ((operations & RIN_DRIVER_V3_NPU_OP_CONTEXTS) != 0u)) &&
+               (((operations & RIN_DRIVER_V3_NPU_OP_QUEUES) == 0u) ||
+                ((operations & RIN_DRIVER_V3_NPU_OP_CONTEXTS) != 0u)) &&
+               (((operations & RIN_DRIVER_V3_NPU_OP_CONTEXTS) == 0u) ||
+                ((operations & RIN_DRIVER_V3_NPU_OP_QUEUES) != 0u)) &&
+               (((operations & RIN_DRIVER_V3_NPU_OP_SUBMIT) == 0u) ||
+                ((operations & (RIN_DRIVER_V3_NPU_OP_CONTEXTS |
+                                RIN_DRIVER_V3_NPU_OP_BUFFERS |
+                                RIN_DRIVER_V3_NPU_OP_QUEUES)) ==
+                 (RIN_DRIVER_V3_NPU_OP_CONTEXTS |
+                  RIN_DRIVER_V3_NPU_OP_BUFFERS |
+                  RIN_DRIVER_V3_NPU_OP_QUEUES))) &&
+               (((capabilities->flags &
+                  RIN_DRIVER_V3_NPU_CAP_PROCESS_PASID) == 0u) ||
+                ((operations & RIN_DRIVER_V3_NPU_OP_CONTEXTS) != 0u)) &&
+               (((capabilities->flags & RIN_DRIVER_V3_NPU_CAP_CANCEL) ==
+                 0u) ||
+                ((operations & RIN_DRIVER_V3_NPU_OP_SUBMIT) != 0u)) &&
+               (((capabilities->flags & RIN_DRIVER_V3_NPU_CAP_RESET) ==
+                 0u) ||
+                ((operations & RIN_DRIVER_V3_NPU_OP_CONTEXTS) != 0u)) &&
+               (((capabilities->flags &
+                  (RIN_DRIVER_V3_NPU_CAP_HOST_IMPORT |
+                   RIN_DRIVER_V3_NPU_CAP_DEVICE_ADDRESS)) == 0u) ||
+                ((operations & RIN_DRIVER_V3_NPU_OP_BUFFERS) != 0u));
+    }
 }
 
 static inline int rin_driver_v3_npu_context_owner_valid(
     const RinDriverV3NpuContextOwnerV1* owner)
 {
-    return owner && owner->struct_size == sizeof(*owner) &&
-           owner->version == RIN_DRIVER_V3_NPU_ABI_VERSION &&
-           owner->process_token != 0u && owner->process_generation != 0u &&
-           owner->context_generation != 0u && owner->reserved[0] == 0u &&
-           owner->reserved[1] == 0u;
+    if (!owner || owner->struct_size != sizeof(*owner) ||
+        owner->version != RIN_DRIVER_V3_NPU_ABI_VERSION ||
+        owner->process_token == 0u || owner->process_generation == 0u ||
+        owner->context_generation == 0u ||
+        (owner->flags & ~RIN_DRIVER_V3_NPU_CONTEXT_OWNER_HAS_PASID) != 0u ||
+        owner->reserved[0] != 0u)
+        return 0;
+    if ((owner->flags & RIN_DRIVER_V3_NPU_CONTEXT_OWNER_HAS_PASID) != 0u)
+        return owner->process_pasid != 0u && owner->process_pasid <= 0xffffu;
+    return owner->process_pasid == 0u;
 }
 
 static inline int rin_driver_v3_npu_context_config_valid(
@@ -516,6 +701,133 @@ static inline int rin_driver_v3_npu_submit_valid(
     return 1;
 }
 
+static inline int rin_driver_v3_npu_amdxdna_command_valid(
+    const RinDriverV3NpuAmdXdnaCommandV1* command,
+    uint32_t command_length)
+{
+    if (!command || command_length < sizeof(uint32_t) * 3u)
+        return 0;
+    const uint8_t* bytes = (const uint8_t*)command;
+    const uint32_t type = (uint32_t)bytes[8] |
+        ((uint32_t)bytes[9] << 8u) | ((uint32_t)bytes[10] << 16u) |
+        ((uint32_t)bytes[11] << 24u);
+    if (type == RIN_DRIVER_V3_NPU_AMDXDNA_COMMAND_PARTIAL_ELF) {
+        return command_length == sizeof(*command) &&
+            command->struct_size == sizeof(*command) &&
+            command->version == RIN_DRIVER_V3_NPU_AMDXDNA_COMMAND_VERSION &&
+            command->engine_id < 32u && command->argument_count <=
+                RIN_DRIVER_V3_NPU_AMDXDNA_MAX_COMMAND_ARGUMENTS &&
+            command->instruction_size_bytes != 0u &&
+            command->instruction_property_count <= command->argument_count &&
+            command->instruction_offset_bytes <= UINT64_MAX -
+                command->instruction_size_bytes &&
+            command->reserved0 == 0u && command->reserved1 == 0u;
+    }
+    if (type == RIN_DRIVER_V3_NPU_AMDXDNA_COMMAND_DPU_CHAIN) {
+        if (command_length < sizeof(RinDriverV3NpuAmdXdnaChainCommandV1) ||
+            command_length >
+                RIN_DRIVER_V3_NPU_AMDXDNA_MAX_CHAIN_COMMAND_BYTES)
+            return 0;
+        const RinDriverV3NpuAmdXdnaChainCommandV1* chain =
+            (const RinDriverV3NpuAmdXdnaChainCommandV1*)command;
+        if (chain->struct_size != command_length ||
+            chain->version !=
+                RIN_DRIVER_V3_NPU_AMDXDNA_COMMAND_VERSION_1_1 ||
+            chain->engine_id >= 32u || chain->entry_count == 0u ||
+            chain->entry_count >
+                RIN_DRIVER_V3_NPU_AMDXDNA_MAX_CHAIN_ENTRIES ||
+            chain->reserved0 != 0u)
+            return 0;
+        uint32_t offset = sizeof(*chain);
+        for (uint32_t index = 0u; index < chain->entry_count; ++index) {
+            if (offset > command_length ||
+                sizeof(RinDriverV3NpuAmdXdnaChainSlotHeaderV1) >
+                    command_length - offset)
+                return 0;
+            const RinDriverV3NpuAmdXdnaChainSlotHeaderV1* slot =
+                (const RinDriverV3NpuAmdXdnaChainSlotHeaderV1*)(
+                    bytes + offset);
+            if (slot->instruction_buffer_address == 0u ||
+                slot->instruction_size_bytes == 0u ||
+                slot->instruction_buffer_address > UINT64_MAX -
+                    slot->instruction_size_bytes ||
+                slot->instruction_property_count > slot->argument_count ||
+                slot->argument_count >
+                    RIN_DRIVER_V3_NPU_AMDXDNA_MAX_COMMAND_ARGUMENTS ||
+                slot->engine_id != chain->engine_id)
+                return 0;
+            const uint32_t argument_bytes = slot->argument_count *
+                sizeof(uint32_t);
+            offset += sizeof(*slot);
+            if (argument_bytes > command_length - offset) return 0;
+            offset += argument_bytes;
+        }
+        return offset == command_length;
+    }
+    return 0;
+}
+
+static inline int rin_driver_v3_npu_ops_valid(
+    const RinDriverV3NpuOps* ops);
+
+static inline int rin_driver_v3_npu_ops_match_capabilities(
+    const RinDriverV3NpuOps* ops,
+    const RinDriverV3NpuCapabilitiesV1* capabilities)
+{
+    if (!rin_driver_v3_npu_ops_valid(ops) ||
+        !rin_driver_v3_npu_capabilities_valid(capabilities))
+        return 0;
+    if (capabilities->version == RIN_DRIVER_V3_NPU_ABI_VERSION)
+        return ops->version == RIN_DRIVER_V3_NPU_OPS_VERSION;
+    if ((ops->version != RIN_DRIVER_V3_NPU_OPS_VERSION_1_1 &&
+         ops->version != RIN_DRIVER_V3_NPU_OPS_VERSION_1_2) ||
+        ops->version != capabilities->version ||
+        (ops->version & UINT32_C(0xffff0000)) !=
+            (capabilities->version & UINT32_C(0xffff0000)))
+        return 0;
+    {
+        const uint64_t declared = capabilities->reserved[0];
+        const uint64_t present =
+            (ops->context_create && ops->context_destroy
+                 ? RIN_DRIVER_V3_NPU_OP_CONTEXTS : 0u) |
+            ((ops->buffer_create || ops->buffer_create_sva) &&
+             ops->buffer_destroy
+                 ? RIN_DRIVER_V3_NPU_OP_BUFFERS : 0u) |
+            (ops->queue_create && ops->queue_destroy
+                 ? RIN_DRIVER_V3_NPU_OP_QUEUES : 0u) |
+            ((ops->submit || ops->submit_command) && ops->poll_events
+                 ? RIN_DRIVER_V3_NPU_OP_SUBMIT : 0u) |
+            (ops->cancel ? RIN_DRIVER_V3_NPU_OP_CANCEL : 0u) |
+            (ops->reset ? RIN_DRIVER_V3_NPU_OP_RESET : 0u) |
+            (ops->set_power ? RIN_DRIVER_V3_NPU_OP_SET_POWER : 0u);
+        if (declared != present ||
+            ((ops->context_create == NULL) != (ops->context_destroy == NULL)) ||
+            (((ops->buffer_create == NULL) &&
+              (ops->buffer_create_sva == NULL)) !=
+             (ops->buffer_destroy == NULL)) ||
+            (ops->buffer_create != NULL &&
+             ops->buffer_create_sva != NULL) ||
+            ((ops->queue_create == NULL) != (ops->queue_destroy == NULL)) ||
+            (((ops->submit == NULL) &&
+              (ops->submit_command == NULL)) !=
+             (ops->poll_events == NULL)) ||
+            (ops->submit != NULL && ops->submit_command != NULL))
+            return 0;
+        if (ops->version == RIN_DRIVER_V3_NPU_OPS_VERSION_1_2) {
+            const int sva =
+                (capabilities->flags &
+                 RIN_DRIVER_V3_NPU_CAP_SVA_HOST_IMPORT) != 0u;
+            if ((ops->buffer_create_sva != NULL) != sva ||
+                (ops->submit_command != NULL) != sva)
+                return 0;
+        } else if (ops->buffer_create_sva != NULL ||
+                   ops->submit_command != NULL) {
+            return 0;
+        }
+        return 1;
+    }
+}
+
 static inline int rin_driver_v3_npu_fence_valid(
     const RinDriverV3NpuFenceV1* fence)
 {
@@ -577,13 +889,20 @@ static inline int rin_driver_v3_npu_ops_valid(
     const RinDriverV3NpuOps* ops)
 {
     if (!ops || ops->struct_size != sizeof(*ops) ||
-        ops->version != RIN_DRIVER_V3_NPU_OPS_VERSION ||
-        !ops->get_identity || !ops->get_capabilities || !ops->context_create ||
-        !ops->context_destroy || !ops->buffer_create || !ops->buffer_destroy ||
-        !ops->queue_create || !ops->queue_destroy || !ops->submit ||
-        !ops->poll_events || !ops->cancel || !ops->reset || !ops->set_power ||
-        !ops->remove || ops->reserved[0] != 0u || ops->reserved[1] != 0u ||
-        ops->reserved[2] != 0u || ops->reserved[3] != 0u)
+        (ops->version != RIN_DRIVER_V3_NPU_OPS_VERSION &&
+         ops->version != RIN_DRIVER_V3_NPU_OPS_VERSION_1_1 &&
+         ops->version != RIN_DRIVER_V3_NPU_OPS_VERSION_1_2) ||
+        !ops->get_identity || !ops->get_capabilities || !ops->remove ||
+        ops->reserved[0] != 0u || ops->reserved[1] != 0u ||
+        (ops->version != RIN_DRIVER_V3_NPU_OPS_VERSION_1_2 &&
+         (ops->buffer_create_sva != NULL ||
+          ops->submit_command != NULL)))
+        return 0;
+    if (ops->version == RIN_DRIVER_V3_NPU_OPS_VERSION &&
+        (!ops->context_create || !ops->context_destroy ||
+         !ops->buffer_create || !ops->buffer_destroy || !ops->queue_create ||
+         !ops->queue_destroy || !ops->submit || !ops->poll_events ||
+         !ops->cancel || !ops->reset || !ops->set_power))
         return 0;
 #if UINTPTR_MAX == UINT32_MAX
     if (ops->get_identity_padding != 0u ||
@@ -596,7 +915,9 @@ static inline int rin_driver_v3_npu_ops_valid(
         ops->queue_destroy_padding != 0u || ops->submit_padding != 0u ||
         ops->poll_events_padding != 0u || ops->cancel_padding != 0u ||
         ops->reset_padding != 0u || ops->set_power_padding != 0u ||
-        ops->remove_padding != 0u)
+        ops->remove_padding != 0u ||
+        ops->buffer_create_sva_padding != 0u ||
+        ops->submit_command_padding != 0u)
         return 0;
 #endif
     return 1;
@@ -621,6 +942,12 @@ static_assert(sizeof(RinDriverV3NpuBufferRefV1) == 40u,
               "NDRV v3 NPU buffer reference ABI drift");
 static_assert(sizeof(RinDriverV3NpuSubmitV1) == 72u,
               "NDRV v3 NPU submission ABI drift");
+static_assert(sizeof(RinDriverV3NpuAmdXdnaCommandV1) == 152u,
+              "AMD XDNA NPU command ABI drift");
+static_assert(sizeof(RinDriverV3NpuAmdXdnaChainCommandV1) == 24u,
+              "AMD XDNA chain command header ABI drift");
+static_assert(sizeof(RinDriverV3NpuAmdXdnaChainSlotHeaderV1) == 24u,
+              "AMD XDNA chain slot header ABI drift");
 static_assert(sizeof(RinDriverV3NpuEventV1) == 96u,
               "NDRV v3 NPU event ABI drift");
 static_assert(sizeof(RinDriverV3NpuOps) == 152u,
@@ -644,6 +971,12 @@ _Static_assert(sizeof(RinDriverV3NpuBufferRefV1) == 40u,
                "NDRV v3 NPU buffer reference ABI drift");
 _Static_assert(sizeof(RinDriverV3NpuSubmitV1) == 72u,
                "NDRV v3 NPU submission ABI drift");
+_Static_assert(sizeof(RinDriverV3NpuAmdXdnaCommandV1) == 152u,
+               "AMD XDNA NPU command ABI drift");
+_Static_assert(sizeof(RinDriverV3NpuAmdXdnaChainCommandV1) == 24u,
+               "AMD XDNA chain command header ABI drift");
+_Static_assert(sizeof(RinDriverV3NpuAmdXdnaChainSlotHeaderV1) == 24u,
+               "AMD XDNA chain slot header ABI drift");
 _Static_assert(sizeof(RinDriverV3NpuEventV1) == 96u,
                "NDRV v3 NPU event ABI drift");
 _Static_assert(sizeof(RinDriverV3NpuOps) == 152u,

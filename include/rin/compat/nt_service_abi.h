@@ -57,7 +57,9 @@ typedef enum RinNTServiceCommandV1 {
     RINNT_SERVICE_COMMAND_POLL_REGISTRY_NOTIFY = 22,
     RINNT_SERVICE_COMMAND_CANCEL_REGISTRY_NOTIFY = 23,
     RINNT_SERVICE_COMMAND_RENAME_REGISTRY_KEY = 24,
-    RINNT_SERVICE_COMMAND_COPY_REGISTRY_TREE = 25
+    RINNT_SERVICE_COMMAND_COPY_REGISTRY_TREE = 25,
+    RINNT_SERVICE_COMMAND_HID_SENSOR_SET_POWER = 26,
+    RINNT_SERVICE_COMMAND_HID_SENSOR_GET_POWER_STATUS = 27
 } RinNTServiceCommandV1;
 
 typedef enum RinNTServiceResult {
@@ -97,6 +99,7 @@ typedef enum RinNTServiceProcessStateV1 {
 #define RINNT_SERVICE_FEATURE_REGISTRY_TREE UINT64_C(64)
 #define RINNT_SERVICE_FEATURE_REGISTRY_AUDIT UINT64_C(128)
 #define RINNT_SERVICE_FEATURE_REGISTRY_NOTIFY UINT64_C(256)
+#define RINNT_SERVICE_FEATURE_HID_SENSOR_POWER UINT64_C(512)
 
 #define RINNT_SERVICE_XINPUT_MAX_USERS 4u
 #define RINNT_SERVICE_XINPUT_BUTTON_MASK UINT16_C(0xf3ff)
@@ -105,7 +108,9 @@ typedef enum RinNTServiceProcessStateV1 {
 #define RINNT_SERVICE_RAW_INPUT_CLASS_MOUSE UINT32_C(2)
 #define RINNT_SERVICE_RAW_INPUT_CLASS_HID UINT32_C(4)
 #define RINNT_SERVICE_RAW_INPUT_CLASS_MASK UINT32_C(7)
-#define RINNT_SERVICE_RAW_INPUT_HID_MAX_REPORT_BYTES UINT32_C(20)
+#define RINNT_SERVICE_RAW_INPUT_HID_INLINE_REPORT_BYTES UINT32_C(20)
+#define RINNT_SERVICE_RAW_INPUT_HID_MAX_REPORT_BYTES UINT32_C(64)
+#define RINNT_SERVICE_RAW_INPUT_HID_FRAGMENT_BYTES UINT32_C(20)
 
 typedef enum RinNTServiceRawInputEventTypeV1 {
     RINNT_SERVICE_RAW_INPUT_EVENT_KEY_DOWN = 1,
@@ -117,8 +122,68 @@ typedef enum RinNTServiceRawInputEventTypeV1 {
     RINNT_SERVICE_RAW_INPUT_EVENT_MOUSE_ABSOLUTE = 7,
     RINNT_SERVICE_RAW_INPUT_EVENT_HID_REPORT = 8,
     RINNT_SERVICE_RAW_INPUT_EVENT_HID_SENSOR_SAMPLE = 9,
-    RINNT_SERVICE_RAW_INPUT_EVENT_DEVICE_RESET = 10
+    RINNT_SERVICE_RAW_INPUT_EVENT_DEVICE_RESET = 10,
+    RINNT_SERVICE_RAW_INPUT_EVENT_HID_USAGE = 11,
+    RINNT_SERVICE_RAW_INPUT_EVENT_HID_REPORT_FRAGMENT = 12
 } RinNTServiceRawInputEventTypeV1;
+
+#define RINNT_SERVICE_RAW_INPUT_HID_FRAGMENT_FIRST UINT32_C(1)
+#define RINNT_SERVICE_RAW_INPUT_HID_FRAGMENT_LAST UINT32_C(2)
+#define RINNT_SERVICE_RAW_INPUT_HID_FRAGMENT_FLAGS_MASK UINT32_C(3)
+
+/* A fragment's data[0..2] contain total report length, byte offset, and
+ * fragment length. The 20 payload bytes occupy data[3..5] followed by the
+ * event's reserved word in little-endian byte order. */
+static inline uint8_t rinnt_service_raw_input_hid_fragment_byte(
+    const int32_t data[6], uint64_t reserved, uint32_t index)
+{
+    if (!data || index >= RINNT_SERVICE_RAW_INPUT_HID_FRAGMENT_BYTES)
+        return 0u;
+    if (index < 12u) {
+        uint32_t word = (uint32_t)data[3u + index / 4u];
+        return (uint8_t)(word >> ((index % 4u) * 8u));
+    }
+    return (uint8_t)(reserved >> ((index - 12u) * 8u));
+}
+
+static inline int rinnt_service_raw_input_hid_fragment_valid(
+    uint32_t flags, const int32_t data[6], uint64_t reserved)
+{
+    uint32_t total_length;
+    uint32_t offset;
+    uint32_t fragment_length;
+    uint32_t expected_length;
+    uint32_t expected_flags;
+    if (!data) return 0;
+    total_length = (uint32_t)data[0];
+    offset = (uint32_t)data[1];
+    fragment_length = (uint32_t)data[2];
+    if (total_length <= RINNT_SERVICE_RAW_INPUT_HID_INLINE_REPORT_BYTES ||
+        total_length > RINNT_SERVICE_RAW_INPUT_HID_MAX_REPORT_BYTES ||
+        offset >= total_length ||
+        offset % RINNT_SERVICE_RAW_INPUT_HID_FRAGMENT_BYTES != 0u)
+        return 0;
+    expected_length = total_length - offset;
+    if (expected_length > RINNT_SERVICE_RAW_INPUT_HID_FRAGMENT_BYTES)
+        expected_length = RINNT_SERVICE_RAW_INPUT_HID_FRAGMENT_BYTES;
+    if (fragment_length != expected_length) return 0;
+    expected_flags = (offset == 0u
+                          ? RINNT_SERVICE_RAW_INPUT_HID_FRAGMENT_FIRST
+                          : 0u) |
+        (offset + fragment_length == total_length
+             ? RINNT_SERVICE_RAW_INPUT_HID_FRAGMENT_LAST
+             : 0u);
+    if (flags != expected_flags ||
+        (flags & ~RINNT_SERVICE_RAW_INPUT_HID_FRAGMENT_FLAGS_MASK) != 0u)
+        return 0;
+    for (uint32_t index = fragment_length;
+         index < RINNT_SERVICE_RAW_INPUT_HID_FRAGMENT_BYTES; ++index) {
+        if (rinnt_service_raw_input_hid_fragment_byte(data, reserved, index) !=
+            0u)
+            return 0;
+    }
+    return 1;
+}
 
 #define RINNT_SERVICE_RAW_INPUT_RESET_REASON_REMOVED UINT32_C(1)
 #define RINNT_SERVICE_RAW_INPUT_RESET_REASON_OVERFLOW UINT32_C(2)
@@ -523,6 +588,34 @@ typedef struct RinNTServiceRawInputReadRequestV1 {
     uint64_t reserved;
 } RinNTServiceRawInputReadRequestV1;
 
+typedef enum RinNTServiceHidSensorPowerStatusV1 {
+    RINNT_SERVICE_HID_SENSOR_POWER_PENDING = 1,
+    RINNT_SERVICE_HID_SENSOR_POWER_COMPLETE = 2,
+    RINNT_SERVICE_HID_SENSOR_POWER_FAILED = 3
+} RinNTServiceHidSensorPowerStatusV1;
+
+/* Device handles are opaque values returned by Raw Input and are bound to the
+ * authenticated service session. The power request is queued asynchronously;
+ * GET_POWER_STATUS polls the same device generation and sensor type. */
+typedef struct RinNTServiceHidSensorPowerRequestV1 {
+    uint32_t struct_size;
+    uint32_t version;
+    uint32_t sensor_type;
+    uint32_t power_state;
+    uint64_t device_handle;
+    uint64_t device_generation;
+    uint64_t reserved;
+} RinNTServiceHidSensorPowerRequestV1;
+
+typedef struct RinNTServiceHidSensorPowerStatusResponseV1 {
+    uint32_t struct_size;
+    uint32_t version;
+    uint32_t status;
+    uint32_t power_state;
+    int32_t last_result;
+    uint32_t reserved;
+} RinNTServiceHidSensorPowerStatusResponseV1;
+
 /* data interpretation by event_type:
  * KEY: scan code, virtual key, repeat count, then zeroes.
  * MOVE: relative x/y, then zeroes.
@@ -600,6 +693,10 @@ static_assert(sizeof(RinNTServiceRawInputFilterResponseV1) == 24u,
               "RinNT service raw filter response ABI drift");
 static_assert(sizeof(RinNTServiceRawInputReadRequestV1) == 32u,
               "RinNT service raw read request ABI drift");
+static_assert(sizeof(RinNTServiceHidSensorPowerRequestV1) == 40u,
+              "RinNT sensor power request ABI drift");
+static_assert(sizeof(RinNTServiceHidSensorPowerStatusResponseV1) == 24u,
+              "RinNT sensor power status ABI drift");
 static_assert(sizeof(RinNTServiceRawInputEventResponseV1) == 80u,
               "RinNT service raw event ABI drift");
 #elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
@@ -653,6 +750,10 @@ _Static_assert(sizeof(RinNTServiceRawInputFilterResponseV1) == 24u,
                "RinNT service raw filter response ABI drift");
 _Static_assert(sizeof(RinNTServiceRawInputReadRequestV1) == 32u,
                "RinNT service raw read request ABI drift");
+_Static_assert(sizeof(RinNTServiceHidSensorPowerRequestV1) == 40u,
+               "RinNT sensor power request ABI drift");
+_Static_assert(sizeof(RinNTServiceHidSensorPowerStatusResponseV1) == 24u,
+               "RinNT sensor power status ABI drift");
 _Static_assert(sizeof(RinNTServiceRawInputEventResponseV1) == 80u,
                "RinNT service raw event ABI drift");
 #endif

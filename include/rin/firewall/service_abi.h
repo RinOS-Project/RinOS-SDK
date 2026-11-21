@@ -117,7 +117,7 @@ static_assert(sizeof(RinFirewallServicePeerV1) == 56u,
               "Firewall service peer ABI drift");
 static_assert(sizeof(RinFirewallServiceStatusV1) == 80u,
               "Firewall service status ABI drift");
-static_assert(sizeof(RinFirewallServiceLogEventV1) == 200u,
+static_assert(sizeof(RinFirewallServiceLogEventV1) == 216u,
               "Firewall service log ABI drift");
 static_assert(sizeof(RinFirewallServiceEventV1) == 72u,
               "Firewall service event ABI drift");
@@ -130,7 +130,7 @@ _Static_assert(sizeof(RinFirewallServicePeerV1) == 56u,
                "Firewall service peer ABI drift");
 _Static_assert(sizeof(RinFirewallServiceStatusV1) == 80u,
                "Firewall service status ABI drift");
-_Static_assert(sizeof(RinFirewallServiceLogEventV1) == 200u,
+_Static_assert(sizeof(RinFirewallServiceLogEventV1) == 216u,
                "Firewall service log ABI drift");
 _Static_assert(sizeof(RinFirewallServiceEventV1) == 72u,
                "Firewall service event ABI drift");

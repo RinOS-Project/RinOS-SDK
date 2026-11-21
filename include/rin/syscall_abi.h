@@ -1095,6 +1095,11 @@ static inline uint32_t rin_syscall_arch_combine_support(
 #define RIN_SYS_SERVICE_DEPENDENCY_V1_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_SERVICE_DEPENDENCY_V1_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_SERVICE_DEPENDENCY_V1_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_SERVICE_WAIT_PUBLISHED      256u
+/* SERVICE_WAIT_PUBLISHED availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
+#define RIN_SYS_SERVICE_WAIT_PUBLISHED_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_SERVICE_WAIT_PUBLISHED_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_SERVICE_WAIT_PUBLISHED_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 /* time. */
 /* monotonic clock. NULL output returns nanoseconds in a register (low 32 bits on IA-32/compat32); non-NULL writes 8 bytes and returns 0 on IA-32/compat32, EFAULT on fault. x86_64 native ignores slot 1 and returns 64 bits. */
 #define RIN_SYS_TIME_NS                     260u
@@ -1154,23 +1159,25 @@ static inline uint32_t rin_syscall_arch_combine_support(
 #define RIN_SYS_DLSYM_VERSIONED_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_DLSYM_VERSIONED_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 /* audio. */
+/* stream ownerを確立してaudio handleを生成する。IA-32ではforeground access policyを確認し、全architectureで利用可能なaudio deviceを要求する。 */
 #define RIN_SYS_AUDIO_OPEN                  270u
 /* AUDIO_OPEN availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
 #define RIN_SYS_AUDIO_OPEN_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_AUDIO_OPEN_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_AUDIO_OPEN_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
-/* buffer is copied in 2048-byte chunks; the byte length is bounded by INT32_MAX on x86 and compat32, and INT64_MAX on x86_64 native. */
+/* handleは現在のstream ownerに属し、foreground access policyと利用可能なaudio deviceを満たす必要がある。bufferは2048-byte chunksでcopyinし、IA-32／compat32はINT32_MAX、x86_64 nativeはINT64_MAXに制限する。copy fault後に既に書き込んだprefixがあればそのbyte countを返す。 */
 #define RIN_SYS_AUDIO_WRITE                 271u
 /* AUDIO_WRITE availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
 #define RIN_SYS_AUDIO_WRITE_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_AUDIO_WRITE_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_AUDIO_WRITE_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
-/* argument_word is an output pointer for GET_STATUS and GET_PERIOD, and for POLL_USB_PUBLICATION where supported; other commands consume it as a scalar. */
+/* handleは現在のstream ownerに属し、foreground policyと利用可能なaudio deviceを満たす必要がある。command 1/2/7/8はargumentを無視し、3はvolumeを100にclamp、4は0以外をmute、5は48000のみ、10は1000ms以下を受け付ける。6はRinAudioStatusV1(64 bytes)出力、9はRinAudioPeriodV1(32 bytes)出力、11はUSB publication record(1712 bytes)出力。12–16はUSB endpoint requestをcopyしtoken generationとendpoint ownerを確認する。SUBMITはplayback bufferを最大3072 bytes copyinし、48-byte resultをcopyoutする。POLLはcaptureで成功時にtransferred_bytesだけcopyoutし、48-byte resultをcopyoutする。IA-32はUSB publication／endpoint commandsを未提供、x86_64 native／compat32は提供する。 */
 #define RIN_SYS_AUDIO_CONTROL               272u
 /* AUDIO_CONTROL availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
 #define RIN_SYS_AUDIO_CONTROL_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_AUDIO_CONTROL_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_AUDIO_CONTROL_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+/* handleは現在のstream ownerに属し、foreground access policyを満たす必要がある。 */
 #define RIN_SYS_AUDIO_CLOSE                 273u
 /* AUDIO_CLOSE availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
 #define RIN_SYS_AUDIO_CLOSE_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
@@ -1240,6 +1247,25 @@ static inline uint32_t rin_syscall_arch_combine_support(
 #define RIN_SYS_BPF_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_BPF_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_BPF_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+/* gui. */
+/* 指定した窓のGUI通知世代を取得する。 */
+#define RIN_SYS_GUI_EVENT_WAIT_SEQUENCE     285u
+/* GUI_EVENT_WAIT_SEQUENCE availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
+#define RIN_SYS_GUI_EVENT_WAIT_SEQUENCE_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_GUI_EVENT_WAIT_SEQUENCE_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_GUI_EVENT_WAIT_SEQUENCE_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+/* 通知世代が変わるまで待機する。窓イベントがある場合はpacked値を返し、世代だけが変わった場合は0を返す。 */
+#define RIN_SYS_GUI_WAIT_EVENT              286u
+/* GUI_WAIT_EVENT availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
+#define RIN_SYS_GUI_WAIT_EVENT_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_GUI_WAIT_EVENT_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_GUI_WAIT_EVENT_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+/* 指定した所有窓のGUI待機を通知する。 */
+#define RIN_SYS_GUI_WAKE_EVENT              287u
+/* GUI_WAKE_EVENT availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
+#define RIN_SYS_GUI_WAKE_EVENT_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_GUI_WAKE_EVENT_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_GUI_WAKE_EVENT_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 /* storage. */
 #define RIN_SYS_RINFS_FORMAT                300u
 /* RINFS_FORMAT availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
@@ -1357,18 +1383,6 @@ static inline uint32_t rin_syscall_arch_combine_support(
 #define RIN_SYS_FUTEX_WAITV_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_FUTEX_WAITV_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_FUTEX_WAITV_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
-/* Register or clear the calling thread Linux robust-futex list. The head size is exactly 12 bytes for 32-bit callers and 24 bytes for native 64-bit callers. */
-#define RIN_SYS_SET_ROBUST_LIST             450u
-/* SET_ROBUST_LIST availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
-#define RIN_SYS_SET_ROBUST_LIST_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
-#define RIN_SYS_SET_ROBUST_LIST_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
-#define RIN_SYS_SET_ROBUST_LIST_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
-/* Return a thread robust-list head and ABI-sized head length. Remote thread queries require ptrace READ permission. */
-#define RIN_SYS_GET_ROBUST_LIST             451u
-/* GET_ROBUST_LIST availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
-#define RIN_SYS_GET_ROBUST_LIST_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
-#define RIN_SYS_GET_ROBUST_LIST_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
-#define RIN_SYS_GET_ROBUST_LIST_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 /* signal. */
 /* TIDは呼出側から見える名前空間で解決し、所有process/thread generationと同一UIDまたはroot・session許可を検証する。signal 0は配送せず存在と権限を検査する。 */
 #define RIN_SYS_TKILL                       500u
@@ -1553,7 +1567,7 @@ static inline uint32_t rin_syscall_arch_combine_support(
 #define RIN_SYS_RIN_PASS_CONTROL_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_KEYRING_MASTER_ACQUIRE      0x8020u
 /* KEYRING_MASTER_ACQUIRE availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
-#define RIN_SYS_KEYRING_MASTER_ACQUIRE_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_UNSUPPORTED
+#define RIN_SYS_KEYRING_MASTER_ACQUIRE_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_KEYRING_MASTER_ACQUIRE_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_KEYRING_MASTER_ACQUIRE_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 /* power. */
@@ -1750,10 +1764,10 @@ static inline uint32_t rin_syscall_arch_combine_support(
 #define RIN_SYS_WALLPAPER_LEASE_CALL_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_WALLPAPER_LEASE_CALL_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 /* container. */
-/* x86_64 native and compat32; IA-32 native is unsupported because the product runtime owner requires the x86_64 kernel. */
+/* IA-32 native, x86_64 native and compat32; fixed-width address slots are checked against the IA-32 address space. */
 #define RIN_SYS_CONTAINER_RUNTIME_CALL      0x8043u
 /* CONTAINER_RUNTIME_CALL availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
-#define RIN_SYS_CONTAINER_RUNTIME_CALL_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_UNSUPPORTED
+#define RIN_SYS_CONTAINER_RUNTIME_CALL_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_CONTAINER_RUNTIME_CALL_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_CONTAINER_RUNTIME_CALL_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 /* process. */
@@ -1769,10 +1783,10 @@ static inline uint32_t rin_syscall_arch_combine_support(
 #define RIN_SYS_NETWORK_NAMESPACE_ROUTE_CALL_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_NETWORK_NAMESPACE_ROUTE_CALL_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 /* container. */
-/* x86_64 native/compat32 only; the standalone IA-32 kernel has no product bridge owner. */
+/* IA-32, x86_64 native, and compat32; container runtime availability is independent. */
 #define RIN_SYS_CONTAINER_NETWORK_PORTAL_CALL 0x8046u
 /* CONTAINER_NETWORK_PORTAL_CALL availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
-#define RIN_SYS_CONTAINER_NETWORK_PORTAL_CALL_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_UNSUPPORTED
+#define RIN_SYS_CONTAINER_NETWORK_PORTAL_CALL_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_CONTAINER_NETWORK_PORTAL_CALL_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_CONTAINER_NETWORK_PORTAL_CALL_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 /* network. */
@@ -2105,12 +2119,12 @@ static inline uint32_t rin_syscall_arch_combine_support(
 /* memory. */
 #define RIN_SYS_SHM_ATTACH_RANGE            0x8081u
 /* SHM_ATTACH_RANGE availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
-#define RIN_SYS_SHM_ATTACH_RANGE_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_UNSUPPORTED
+#define RIN_SYS_SHM_ATTACH_RANGE_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_SHM_ATTACH_RANGE_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_SHM_ATTACH_RANGE_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_SHM_PROTECT                 0x8082u
 /* SHM_PROTECT availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
-#define RIN_SYS_SHM_PROTECT_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_UNSUPPORTED
+#define RIN_SYS_SHM_PROTECT_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_SHM_PROTECT_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_SHM_PROTECT_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 /* storage. */
@@ -2543,7 +2557,7 @@ static inline uint32_t rin_syscall_arch_combine_support(
 #define RIN_SYS_FCNTL_LOCK_USER64_V1_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_FCNTL_LOCK_USER64_V1_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 /* event. */
-/* Waits for poll descriptors with a signed 64-bit nanosecond timeout and one atomic temporary signal mask, using checked nested user pointers. */
+/* Waits for poll or select/pselect descriptors with a signed 64-bit nanosecond timeout, a temporary signal mask, checked fd_set copyin, and transactional pinned set copyout. */
 #define RIN_SYS_PPOLL_TIMEOUT64_V1          0x80CBu
 /* PPOLL_TIMEOUT64_V1 availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
 #define RIN_SYS_PPOLL_TIMEOUT64_V1_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
@@ -2607,10 +2621,54 @@ static inline uint32_t rin_syscall_arch_combine_support(
 /* Authenticated wincompatregd bridge to the kernel-owned USB/HID input provider. */
 #define RIN_SYS_HID_INPUT_PROVIDER_CALL     0x80D4u
 /* HID_INPUT_PROVIDER_CALL availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
-#define RIN_SYS_HID_INPUT_PROVIDER_CALL_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_UNSUPPORTED
+#define RIN_SYS_HID_INPUT_PROVIDER_CALL_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_HID_INPUT_PROVIDER_CALL_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_HID_INPUT_PROVIDER_CALL_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
-
+/* ipc. */
+/* Namespace-scoped System V message queues, semaphore arrays, and shared-memory segments. The operation word packs the domain in bits 16-31 and operation in bits 0-15; at most five operation arguments follow. */
+#define RIN_SYS_SYSV_IPC                    0x80D5u
+/* SYSV_IPC availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
+#define RIN_SYS_SYSV_IPC_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_SYSV_IPC_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_SYSV_IPC_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+/* memory. */
+/* Create an anonymous secret-memory file. flags accepts only the RinOS O_CLOEXEC value; the descriptor is installed atomically with close-on-exec when requested. */
+#define RIN_SYS_MEMFD_SECRET                0x80D6u
+/* MEMFD_SECRET availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
+#define RIN_SYS_MEMFD_SECRET_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_MEMFD_SECRET_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_MEMFD_SECRET_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+/* identity. */
+#define RIN_SYS_GROUP_QUERY                 0x80D7u
+/* GROUP_QUERY availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
+#define RIN_SYS_GROUP_QUERY_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_GROUP_QUERY_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_GROUP_QUERY_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_GROUP_MANAGE                0x80D8u
+/* GROUP_MANAGE availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
+#define RIN_SYS_GROUP_MANAGE_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_GROUP_MANAGE_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_GROUP_MANAGE_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+/* thread. */
+/* Register or clear the calling thread Linux robust-futex list. The head size is exactly 12 bytes for 32-bit callers and 24 bytes for native 64-bit callers. */
+#define RIN_SYS_SET_ROBUST_LIST             0x80D9u
+/* SET_ROBUST_LIST availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
+#define RIN_SYS_SET_ROBUST_LIST_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_SET_ROBUST_LIST_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_SET_ROBUST_LIST_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+/* Return a thread robust-list head and ABI-sized head length. Remote thread queries require ptrace READ permission. */
+#define RIN_SYS_GET_ROBUST_LIST             0x80DAu
+/* GET_ROBUST_LIST availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
+#define RIN_SYS_GET_ROBUST_LIST_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_GET_ROBUST_LIST_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_GET_ROBUST_LIST_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+/* memory. */
+/* flags=0はMLOCKと同じ動作。MLOCK_ONFAULTは未常駐ページをfault-inせず、範囲のVMAをlockする。 */
+#define RIN_SYS_MLOCK2                      0x80DBu
+/* MLOCK2 availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
+#define RIN_SYS_MLOCK2_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_MLOCK2_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
+#define RIN_SYS_MLOCK2_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 /* file. */
 /* Writes only data pages intersecting the byte range. nbytes=0 extends to EOF; completion is range-scoped and does not imply metadata or device-cache durability. */
 #define RIN_SYS_SYNC_FILE_RANGE             0x80DCu
@@ -2618,8 +2676,10 @@ static inline uint32_t rin_syscall_arch_combine_support(
 #define RIN_SYS_SYNC_FILE_RANGE_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_SYNC_FILE_RANGE_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_SYNC_FILE_RANGE_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
-
+/* storage. */
+/* Flush this descriptor data and metadata required to retrieve it, without requesting unrelated filesystem metadata writeback. */
 #define RIN_SYS_FILE_DATA_SYNC              0x80DDu
+/* FILE_DATA_SYNC availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
 #define RIN_SYS_FILE_DATA_SYNC_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_FILE_DATA_SYNC_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_FILE_DATA_SYNC_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
@@ -3959,6 +4019,13 @@ static inline uint32_t rin_syscall_arch_support(
         case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_SERVICE_DEPENDENCY_V1_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
         default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
         }
+    case RIN_SYS_SERVICE_WAIT_PUBLISHED:
+        switch (mode) {
+        case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_SERVICE_WAIT_PUBLISHED_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_SERVICE_WAIT_PUBLISHED_SUPPORT_X86_64_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_SERVICE_WAIT_PUBLISHED_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
+        default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
+        }
     case RIN_SYS_TIME_NS:
         switch (mode) {
         case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_TIME_NS_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
@@ -4134,6 +4201,27 @@ static inline uint32_t rin_syscall_arch_support(
         case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_BPF_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
         default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
         }
+    case RIN_SYS_GUI_EVENT_WAIT_SEQUENCE:
+        switch (mode) {
+        case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_GUI_EVENT_WAIT_SEQUENCE_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_GUI_EVENT_WAIT_SEQUENCE_SUPPORT_X86_64_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_GUI_EVENT_WAIT_SEQUENCE_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
+        default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
+        }
+    case RIN_SYS_GUI_WAIT_EVENT:
+        switch (mode) {
+        case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_GUI_WAIT_EVENT_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_GUI_WAIT_EVENT_SUPPORT_X86_64_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_GUI_WAIT_EVENT_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
+        default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
+        }
+    case RIN_SYS_GUI_WAKE_EVENT:
+        switch (mode) {
+        case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_GUI_WAKE_EVENT_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_GUI_WAKE_EVENT_SUPPORT_X86_64_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_GUI_WAKE_EVENT_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
+        default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
+        }
     case RIN_SYS_RINFS_FORMAT:
         switch (mode) {
         case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_RINFS_FORMAT_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
@@ -4272,20 +4360,6 @@ static inline uint32_t rin_syscall_arch_support(
         case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_FUTEX_WAITV_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
         case RIN_SYSCALL_ARCH_MODE_X86_64_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_FUTEX_WAITV_SUPPORT_X86_64_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_NATIVE);
         case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_FUTEX_WAITV_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
-        default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
-        }
-    case RIN_SYS_SET_ROBUST_LIST:
-        switch (mode) {
-        case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_SET_ROBUST_LIST_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
-        case RIN_SYSCALL_ARCH_MODE_X86_64_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_SET_ROBUST_LIST_SUPPORT_X86_64_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_NATIVE);
-        case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_SET_ROBUST_LIST_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
-        default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
-        }
-    case RIN_SYS_GET_ROBUST_LIST:
-        switch (mode) {
-        case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_GET_ROBUST_LIST_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
-        case RIN_SYSCALL_ARCH_MODE_X86_64_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_GET_ROBUST_LIST_SUPPORT_X86_64_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_NATIVE);
-        case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_GET_ROBUST_LIST_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
         default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
         }
     case RIN_SYS_TKILL:
@@ -5779,6 +5853,55 @@ static inline uint32_t rin_syscall_arch_support(
         case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_HID_INPUT_PROVIDER_CALL_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
         default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
         }
+    case RIN_SYS_SYSV_IPC:
+        switch (mode) {
+        case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_SYSV_IPC_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_SYSV_IPC_SUPPORT_X86_64_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_SYSV_IPC_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
+        default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
+        }
+    case RIN_SYS_MEMFD_SECRET:
+        switch (mode) {
+        case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_MEMFD_SECRET_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_MEMFD_SECRET_SUPPORT_X86_64_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_MEMFD_SECRET_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
+        default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
+        }
+    case RIN_SYS_GROUP_QUERY:
+        switch (mode) {
+        case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_GROUP_QUERY_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_GROUP_QUERY_SUPPORT_X86_64_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_GROUP_QUERY_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
+        default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
+        }
+    case RIN_SYS_GROUP_MANAGE:
+        switch (mode) {
+        case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_GROUP_MANAGE_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_GROUP_MANAGE_SUPPORT_X86_64_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_GROUP_MANAGE_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
+        default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
+        }
+    case RIN_SYS_SET_ROBUST_LIST:
+        switch (mode) {
+        case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_SET_ROBUST_LIST_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_SET_ROBUST_LIST_SUPPORT_X86_64_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_SET_ROBUST_LIST_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
+        default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
+        }
+    case RIN_SYS_GET_ROBUST_LIST:
+        switch (mode) {
+        case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_GET_ROBUST_LIST_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_GET_ROBUST_LIST_SUPPORT_X86_64_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_GET_ROBUST_LIST_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
+        default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
+        }
+    case RIN_SYS_MLOCK2:
+        switch (mode) {
+        case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_MLOCK2_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_MLOCK2_SUPPORT_X86_64_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_NATIVE);
+        case RIN_SYSCALL_ARCH_MODE_X86_64_COMPAT32: return rin_syscall_arch_combine_support(RIN_SYS_MLOCK2_SUPPORT_X86_64_COMPAT32, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_64_COMPAT32);
+        default: return RIN_SYSCALL_ARCH_SUPPORT_UNKNOWN;
+        }
     case RIN_SYS_SYNC_FILE_RANGE:
         switch (mode) {
         case RIN_SYSCALL_ARCH_MODE_X86_NATIVE: return rin_syscall_arch_combine_support(RIN_SYS_SYNC_FILE_RANGE_SUPPORT_X86_NATIVE, RIN_SYSCALL_ARCH_MODE_SUPPORT_X86_NATIVE);
@@ -5809,6 +5932,11 @@ static inline uint32_t rin_syscall_arch_support(
 #define RIN_AUDIO_CTL_GET_PERIOD            9u
 #define RIN_AUDIO_CTL_WAIT_PERIOD           10u
 #define RIN_AUDIO_CTL_POLL_USB_PUBLICATION  11u
+#define RIN_AUDIO_CTL_USB_ENDPOINT_SUBMIT   12u
+#define RIN_AUDIO_CTL_USB_ENDPOINT_POLL     13u
+#define RIN_AUDIO_CTL_USB_ENDPOINT_CANCEL   14u
+#define RIN_AUDIO_CTL_USB_ENDPOINT_DETACH   15u
+#define RIN_AUDIO_CTL_USB_ENDPOINT_POSITION 16u
 #define RIN_AUDIO_STATUS_VERSION            1u
 #define RIN_AUDIO_PERIOD_VERSION            1u
 #define RIN_AUDIO_STATE_STOPPED             0u
@@ -5835,7 +5963,6 @@ static inline uint32_t rin_syscall_arch_support(
 #define RIN_QUOTACTL_WARNING_INODE_SOFT     2u
 #define RIN_QUOTACTL_WARNING_BLOCK_GRACE_EXPIRED 4u
 #define RIN_QUOTACTL_WARNING_INODE_GRACE_EXPIRED 8u
-
 #define RIN_SYNC_FILE_RANGE_WAIT_BEFORE     1u
 #define RIN_SYNC_FILE_RANGE_WRITE           2u
 #define RIN_SYNC_FILE_RANGE_WAIT_AFTER      4u

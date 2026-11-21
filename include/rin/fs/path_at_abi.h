@@ -72,6 +72,8 @@
  * request's buffer points to a size-versioned RinOpenHowV1 record and its
  * buffer_size carries the caller-supplied structure size. */
 #define RIN_PATH_AT_OPENAT2 30u
+/* Return Linux-compatible statx metadata through RinStatxV1. */
+#define RIN_PATH_AT_STATX 31u
 
 #define RIN_OPEN_HOW_V1_SIZE 24u
 #define RIN_OPEN_HOW_MAX_SIZE 4096u

@@ -23,6 +23,7 @@
 #define RIN_DRIVER_USB_HID_V3_GAMEPAD UINT32_C(3)
 #define RIN_DRIVER_USB_HID_V3_PEN UINT32_C(4)
 #define RIN_DRIVER_USB_HID_V3_SENSOR UINT32_C(5)
+#define RIN_DRIVER_USB_HID_V3_CONSUMER_CONTROL UINT32_C(6)
 
 #define RIN_DRIVER_USB_HID_SENSOR_POWER_IDLE UINT32_C(0)
 #define RIN_DRIVER_USB_HID_SENSOR_POWER_PENDING UINT32_C(1)
@@ -167,7 +168,8 @@ RinResultCode rin_driver_usb_hid_v3_submit_sensor_power(
     uint32_t port_generation, uint32_t sensor_type, uint32_t power_state);
 RinResultCode rin_driver_usb_hid_v3_sensor_power_status(
     RinDriverUsbHidV3* adapter, uint64_t device_id,
-    uint32_t port_generation, uint32_t* status_out,
+    uint32_t port_generation, uint32_t sensor_type,
+    uint32_t* status_out,
     uint32_t* power_state_out, RinResultCode* result_out);
 RinResultCode rin_driver_usb_hid_v3_detach(
     RinDriverUsbHidV3* adapter, uint64_t deadline_ns);

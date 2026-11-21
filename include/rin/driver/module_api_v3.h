@@ -6,6 +6,8 @@
 #include <stdint.h>
 
 #include <rin/formats_v3.h>
+#include <rin/driver/admission_v3.h>
+#include <rin/driver/cellular_control_v1.h>
 
 #define RIN_DRIVER_V3_ABI_VERSION UINT32_C(0x00030000)
 #define RIN_DRIVER_V3_DMA_READ    UINT32_C(0x00000001)
@@ -40,6 +42,8 @@
 #define RIN_DRIVER_V3_CAP_ENTROPY_MIX      UINT64_C(0x0000000000004000)
 #define RIN_DRIVER_V3_CAP_IRQ_ROUTE        UINT64_C(0x0000000000008000)
 #define RIN_DRIVER_V3_CAP_DMA_STOP          UINT64_C(0x0000000000010000)
+#define RIN_DRIVER_V3_CAP_NPU_PROCESS_PASID_PROVIDER \
+    UINT64_C(0x0000000000020000)
 #define RIN_DRIVER_V3_CAPABILITY_MASK                                   \
     (RIN_DRIVER_V3_CAP_DMA_ISOLATED | RIN_DRIVER_V3_CAP_BAR |            \
      RIN_DRIVER_V3_CAP_MSI | RIN_DRIVER_V3_CAP_MSIX |                    \
@@ -49,7 +53,7 @@
      RIN_DRIVER_V3_CAP_IRQ_EVENTS | RIN_DRIVER_V3_CAP_FIRMWARE |          \
      RIN_DRIVER_V3_CAP_CHILD_DEVICE | RIN_DRIVER_V3_CAP_DEVICE_PROPERTIES | \
      RIN_DRIVER_V3_CAP_ENTROPY_MIX | RIN_DRIVER_V3_CAP_IRQ_ROUTE |       \
-     RIN_DRIVER_V3_CAP_DMA_STOP)
+     RIN_DRIVER_V3_CAP_DMA_STOP | RIN_DRIVER_V3_CAP_NPU_PROCESS_PASID_PROVIDER)
 
 #define RIN_DRIVER_V3_DEVICE_BLOCK   UINT32_C(1)
 #define RIN_DRIVER_V3_DEVICE_NET     UINT32_C(2)
@@ -91,6 +95,25 @@ typedef enum RinDriverV3Result {
 #define RIN_DRIVER_POWER_STATE_D2 UINT32_C(2)
 #define RIN_DRIVER_POWER_STATE_D3 UINT32_C(3)
 #define RIN_DRIVER_POWER_STATE_MAX RIN_DRIVER_POWER_STATE_D3
+
+/* A versioned Stop callback result. Device generation is the exact catalog
+ * generation bound to this driver instance. */
+#define RIN_DRIVER_V3_STOP_REASON_INFO_VERSION UINT32_C(0x00010000)
+typedef enum RinDriverV3StopReason {
+    RIN_DRIVER_V3_STOP_REASON_NORMAL = 0,
+    RIN_DRIVER_V3_STOP_REASON_DEVICE_REMOVED = 1,
+    RIN_DRIVER_V3_STOP_REASON_SURPRISE_REMOVAL = 2,
+    RIN_DRIVER_V3_STOP_REASON_START_FAILURE = 3
+} RinDriverV3StopReason;
+
+typedef struct RinDriverV3StopReasonInfo {
+    uint32_t struct_size;
+    uint32_t version;
+    uint32_t reason;
+    uint32_t reserved0;
+    uint64_t device_generation;
+    uint64_t reserved[2];
+} RinDriverV3StopReasonInfo;
 
 /* A quarantined session must never be presented as healthy by a management
  * or recovery owner.  The health value is monotonic until the session is
@@ -214,7 +237,40 @@ typedef struct RinDriverContextV3 {
     uint32_t architecture;
     uint32_t flags;
     uint64_t reserved[8];
+    /* Append-only DMI extension. The NDRV loader leaves these fields zero
+     * for the legacy outer entry and fills them only for the embedded RIN
+     * kernel-module phase callback. This exposes the exact device identity
+     * selected by the signed NDRV match without changing the NDRV v3 entry
+     * signature or any existing field offsets. */
+    uint32_t kernel_module_context_version;
+    uint32_t kernel_module_matched_index;
+    RinDriverDeviceIdentityV3 kernel_module_device;
+    /* V2 exposes the DMI3 image-graph identity, signed requirements, and the
+     * capabilities actually granted by the parent NDRV session. These values
+     * are valid only during an embedded kernel-module phase callback; V1
+     * images keep the 200-byte prefix above. */
+    uint64_t kernel_module_id;
+    uint64_t kernel_module_handle;
+    uint64_t kernel_module_image_generation;
+    uint64_t kernel_module_signer_id;
+    uint64_t kernel_module_required_capabilities;
+    uint64_t kernel_module_capabilities;
 } RinDriverContextV3;
+
+#if defined(__cplusplus)
+static_assert(offsetof(RinDriverContextV3, kernel_module_id) == 200u,
+              "RinDriverContextV3 V1 prefix ABI drift");
+static_assert(sizeof(RinDriverContextV3) == 248u,
+              "RinDriverContextV3 ABI drift");
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(offsetof(RinDriverContextV3, kernel_module_id) == 200u,
+               "RinDriverContextV3 V1 prefix ABI drift");
+_Static_assert(sizeof(RinDriverContextV3) == 248u,
+               "RinDriverContextV3 ABI drift");
+#endif
+
+#define RIN_DRIVER_KERNEL_MODULE_CONTEXT_V1_VERSION UINT32_C(0x00010000)
+#define RIN_DRIVER_KERNEL_MODULE_CONTEXT_V2_VERSION UINT32_C(0x00020000)
 
 /* NDRV ABI minor 2 embeds a signed RIN executable in its authenticated RDFW
  * resource catalog. Its RinDriverEntryV3 receives the same device API and
@@ -243,8 +299,10 @@ typedef enum RinDriverKernelModuleStopReasonV1 {
 } RinDriverKernelModuleStopReasonV1;
 
 /* context->reserved[0] = magic, [1] = phase, [2] = phase argument,
- * [3] = phase ABI. The remaining words stay zero. POWER's argument is a
- * RIN_DRIVER_POWER_STATE_* value; STOP's argument is a stop-reason enum. */
+ * [3] = phase ABI. reserved[4..7] stay zero. The appended kernel-module
+ * context extension carries the matched device identity and match index.
+ * POWER's argument is a RIN_DRIVER_POWER_STATE_* value; STOP's argument is
+ * a stop-reason enum. */
 #define RIN_DRIVER_V3_KERNEL_MODULE_RESOURCE_ROOT "kernel-module-v1/root.rin"
 #define RIN_DRIVER_V3_KERNEL_MODULE_RESOURCE_PREFIX "kernel-module-v1/"
 #define RIN_DRIVER_V3_KERNEL_MODULE_LIBRARY_PREFIX "kernel-module-v1/lib/"
@@ -412,6 +470,12 @@ typedef struct RinDriverV3NetRxMetadataV1 {
 #define RIN_DRIVER_V3_NET_RX_CHECKSUM_IPV4_HEADER UINT32_C(0x00000001)
 #define RIN_DRIVER_V3_NET_RX_CHECKSUM_IPV4_TRANSPORT UINT32_C(0x00000002)
 #define RIN_DRIVER_V3_NET_RX_CHECKSUM_FLAG_MASK UINT32_C(0x00000003)
+#define RIN_DRIVER_V3_NET_CONTROL_MAX_BYTES UINT32_C(4096)
+/* set_rx_mode receives this independent bitmask. ALL_MULTICAST admits
+ * multicast Ethernet frames while preserving the interface's unicast filter. */
+#define RIN_DRIVER_V3_NET_RX_MODE_PROMISCUOUS UINT32_C(0x00000001)
+#define RIN_DRIVER_V3_NET_RX_MODE_ALL_MULTICAST UINT32_C(0x00000002)
+#define RIN_DRIVER_V3_NET_RX_MODE_FLAG_MASK UINT32_C(0x00000003)
 #define RIN_DRIVER_V3_NET_INTERFACE_UNKNOWN UINT32_C(0)
 #define RIN_DRIVER_V3_NET_INTERFACE_OTHER UINT32_C(1)
 #define RIN_DRIVER_V3_NET_INTERFACE_LOOPBACK UINT32_C(2)
@@ -466,11 +530,15 @@ typedef struct RinDriverV3NetInfo {
 #define RIN_DRIVER_V3_AUDIO_CONTROL_MUTE           UINT32_C(2)
 #define RIN_DRIVER_V3_AUDIO_CONTROL_CAPTURE_VOLUME_PERCENT UINT32_C(3)
 #define RIN_DRIVER_V3_AUDIO_CONTROL_CAPTURE_MUTE           UINT32_C(4)
+/* Device-native discrete capture gain preset. Its scale is backend-defined;
+ * it is not a percentage or a dB value. */
+#define RIN_DRIVER_V3_AUDIO_CONTROL_CAPTURE_GAIN_PRESET      UINT32_C(5)
 #define RIN_DRIVER_V3_AUDIO_CONTROL_MASK \
     (RIN_DRIVER_V3_AUDIO_CONTROL_VOLUME_PERCENT | \
      RIN_DRIVER_V3_AUDIO_CONTROL_MUTE | \
      RIN_DRIVER_V3_AUDIO_CONTROL_CAPTURE_VOLUME_PERCENT | \
-     RIN_DRIVER_V3_AUDIO_CONTROL_CAPTURE_MUTE)
+     RIN_DRIVER_V3_AUDIO_CONTROL_CAPTURE_MUTE | \
+     RIN_DRIVER_V3_AUDIO_CONTROL_CAPTURE_GAIN_PRESET)
 
 #define RIN_DRIVER_V3_AUDIO_COMPLETION_XRUN UINT32_C(0x00000001)
 #define RIN_DRIVER_V3_AUDIO_COMPLETION_FLAG_MASK \
@@ -808,6 +876,14 @@ typedef RinDriverV3Result (*RinDriverV3NetSetRxInterruptsFn)(
  * callbacks and kernel-owned DMA lease failures remain quarantined. */
 typedef RinDriverV3Result (*RinDriverV3NetRecoverFn)(
     uint64_t driver_context);
+/* The request and response buffers are synchronous, borrowed memory. The
+ * callback must validate operation-specific sizes and must not retain either
+ * pointer after it returns. response_length is zeroed on failure. */
+typedef RinDriverV3Result (*RinDriverV3NetControlFn)(
+    uint64_t driver_context, uint32_t operation, const void* request,
+    uint32_t request_length, void* response, uint32_t response_capacity,
+    uint32_t* response_length);
+#define RIN_DRIVER_V3_NET_CONTROL_CELLULAR UINT32_C(1)
 typedef RinDriverV3Result (*RinDriverV3AudioGetFormatFn)(
     uint64_t driver_context, RinDriverV3AudioFormat* output);
 typedef RinDriverV3Result (*RinDriverV3AudioConfigureFn)(
@@ -1165,6 +1241,19 @@ typedef struct RinDriverV3NetOpsV4 {
 #endif
 } RinDriverV3NetOpsV4;
 
+/* Optional synchronous network control plane. V1-V4 registrations retain
+ * their exact wire sizes and are rejected as UNSUPPORTED for control calls. */
+#define RIN_DRIVER_V3_NET_OPS_V5_EXTENSION_VERSION UINT32_C(1)
+typedef struct RinDriverV3NetOpsV5 {
+    RinDriverV3NetOpsV4 base;
+    uint32_t extension_size;
+    uint32_t extension_version;
+    RinDriverV3NetControlFn control;
+#if UINTPTR_MAX == UINT32_MAX
+    uint32_t control_padding;
+#endif
+} RinDriverV3NetOpsV5;
+
 typedef struct RinDriverV3AudioOps {
     uint32_t struct_size;
     uint32_t version;
@@ -1400,6 +1489,19 @@ static inline int rin_driver_v3_net_ops_v4_valid(
         return 0;
 #if UINTPTR_MAX == UINT32_MAX
     if (ops->recover_padding != 0u) return 0;
+#endif
+    return 1;
+}
+
+static inline int rin_driver_v3_net_ops_v5_valid(
+    const RinDriverV3NetOpsV5* ops) {
+    if (!ops || !rin_driver_v3_net_ops_v4_valid(&ops->base) ||
+        ops->extension_size != sizeof(*ops) - sizeof(ops->base) ||
+        ops->extension_version !=
+            RIN_DRIVER_V3_NET_OPS_V5_EXTENSION_VERSION)
+        return 0;
+#if UINTPTR_MAX == UINT32_MAX
+    if (ops->control_padding != 0u) return 0;
 #endif
     return 1;
 }
@@ -1699,6 +1801,12 @@ typedef RinDriverV3Result (*RinDriverV3DmaMapSgFn)(
 typedef RinDriverV3Result (*RinDriverV3DmaSyncFn)(
     uint64_t api_context, uint64_t session, RinDriverV3Lease lease,
     uint32_t action, uint64_t offset, uint64_t length);
+/* Returns the host physical base of a live contiguous DMA allocation. This is
+ * restricted to signed kernel drivers that need a platform secure-loader
+ * interface; user processes never receive this address. */
+typedef RinDriverV3Result (*RinDriverV3DmaGetPhysicalAddressFn)(
+    uint64_t api_context, uint64_t session, RinDriverV3Lease lease,
+    uint64_t* physical_address_out);
 /* On success, output owns the BAR mapping. On any failure, the
  * implementation must zero the entire output and transfer no lease. */
 typedef RinDriverV3Result (*RinDriverV3BarMapFn)(
@@ -1755,6 +1863,12 @@ typedef RinDriverV3Result (*RinDriverV3DeviceDmaStartFn)(
     uint64_t api_context, uint64_t session);
 typedef RinDriverV3Result (*RinDriverV3DeviceDmaStopFn)(
     uint64_t api_context, uint64_t session);
+/* ABI minor 4: available only to NDRV images that opt into the stop-reason
+ * extension. The callback succeeds while Stop or Unbind is executing and
+ * reports the platform removal reason for this device instance. */
+typedef RinDriverV3Result (*RinDriverV3GetStopReasonFn)(
+    uint64_t api_context, uint64_t session,
+    RinDriverV3StopReasonInfo* info_out);
 /* Mixes a bounded sample from an active DMA lease into the kernel DRBG.
  * The sample is never credited as trusted entropy and is never returned as
  * random output. The runtime copies the bytes before mixing them. */
@@ -1844,8 +1958,51 @@ typedef struct RinDriverApiV3 {
 #if UINTPTR_MAX == UINT32_MAX
     uint32_t device_dma_stop_padding;
 #endif
-    uint64_t reserved[2];
+    /* ABI v3 extension consumes one former reserved pointer slot. Only
+     * contiguous allocations with a backend physical-address provider work. */
+    RinDriverV3DmaGetPhysicalAddressFn dma_get_physical_address;
+#if UINTPTR_MAX == UINT32_MAX
+    uint32_t dma_get_physical_address_padding;
+#endif
+    union {
+        RinDriverV3GetStopReasonFn get_stop_reason;
+        uint64_t reserved[1];
+    };
 } RinDriverApiV3;
+
+static inline RinDriverV3Result rin_driver_v3_get_stop_reason(
+    const RinDriverApiV3* api, const RinDriverContextV3* context,
+    RinDriverV3StopReasonInfo* info_out)
+{
+    RinDriverV3StopReasonInfo info;
+    RinDriverV3Result result;
+    info.struct_size = 0u;
+    info.version = 0u;
+    info.reason = 0u;
+    info.reserved0 = 0u;
+    info.device_generation = 0u;
+    info.reserved[0] = 0u;
+    info.reserved[1] = 0u;
+    if (!api || !context || !info_out ||
+        context->struct_size < sizeof(*context) ||
+        api->struct_size < offsetof(RinDriverApiV3, get_stop_reason) +
+                               sizeof(api->get_stop_reason) ||
+        !api->get_stop_reason)
+        return RIN_DRIVER_V3_UNSUPPORTED;
+    info.struct_size = sizeof(info);
+    info.version = RIN_DRIVER_V3_STOP_REASON_INFO_VERSION;
+    result = api->get_stop_reason(api->api_context, context->session,
+                                  &info);
+    if (result != RIN_DRIVER_V3_OK) return result;
+    if (info.struct_size != sizeof(info) ||
+        info.version != RIN_DRIVER_V3_STOP_REASON_INFO_VERSION ||
+        info.reason > RIN_DRIVER_V3_STOP_REASON_START_FAILURE ||
+        info.reserved0 != 0u || info.reserved[0] != 0u ||
+        info.reserved[1] != 0u || info.device_generation == 0u)
+        return RIN_DRIVER_V3_INVALID;
+    *info_out = info;
+    return RIN_DRIVER_V3_OK;
+}
 
 typedef RinDriverV3Result (*RinDriverEntryV3)(
     const RinDriverApiV3* api, RinDriverContextV3* context);
@@ -1860,8 +2017,11 @@ static_assert(offsetof(RinDriverApiV3, dma_allocate) == 24u &&
                   offsetof(RinDriverApiV3, services_api_address) == 144u &&
                   offsetof(RinDriverApiV3, entropy_mix) == 152u &&
                   offsetof(RinDriverApiV3, device_dma_stop) == 160u &&
-                  offsetof(RinDriverApiV3, reserved) == 168u,
+                  offsetof(RinDriverApiV3, dma_get_physical_address) == 168u &&
+                  offsetof(RinDriverApiV3, get_stop_reason) == 176u,
               "NDRV v3 API callback slot ABI drift");
+static_assert(sizeof(RinDriverV3StopReasonInfo) == 40u,
+              "NDRV v3 Stop reason ABI drift");
 static_assert(sizeof(RinDriverV3DmaLeaseInfo) == 48u,
               "NDRV v3 DMA lease ABI drift");
 static_assert(sizeof(RinDriverV3TimerEvent) == 32u,
@@ -1878,7 +2038,7 @@ static_assert(sizeof(RinDriverV3MemorySlice) == 24u,
               "NDRV v3 memory slice ABI drift");
 static_assert(sizeof(RinDriverV3DmaSegment) == 16u,
               "NDRV v3 DMA segment ABI drift");
-static_assert(sizeof(RinDriverContextV3) == 128u,
+static_assert(sizeof(RinDriverContextV3) == 248u,
               "NDRV v3 context ABI drift");
 static_assert(sizeof(RinDriverV3DeviceRegistration) == 72u,
               "NDRV v3 registration ABI drift");
@@ -1897,6 +2057,8 @@ static_assert(sizeof(RinDriverV3NetRxMetadataV1) == 16u &&
               "NDRV v3 network receive metadata ABI drift");
 static_assert(sizeof(RinDriverV3NetOpsV4) == 112u,
               "NDRV v3 network recovery operations ABI drift");
+static_assert(sizeof(RinDriverV3NetOpsV5) == 128u,
+              "NDRV v3 network control operations ABI drift");
 static_assert(offsetof(RinDriverV3NetOps, transmit) == 8u &&
                   offsetof(RinDriverV3NetOps, poll_rx) == 16u &&
                   offsetof(RinDriverV3NetOps, remove) == 24u &&
@@ -1955,8 +2117,11 @@ _Static_assert(offsetof(RinDriverApiV3, dma_allocate) == 24u &&
                    offsetof(RinDriverApiV3, services_api_address) == 144u &&
                    offsetof(RinDriverApiV3, entropy_mix) == 152u &&
                    offsetof(RinDriverApiV3, device_dma_stop) == 160u &&
-                   offsetof(RinDriverApiV3, reserved) == 168u,
+                   offsetof(RinDriverApiV3, dma_get_physical_address) == 168u &&
+                  offsetof(RinDriverApiV3, get_stop_reason) == 176u,
                "NDRV v3 API callback slot ABI drift");
+_Static_assert(sizeof(RinDriverV3StopReasonInfo) == 40u,
+               "NDRV v3 Stop reason ABI drift");
 _Static_assert(sizeof(RinDriverV3DmaLeaseInfo) == 48u,
                "NDRV v3 DMA lease ABI drift");
 _Static_assert(sizeof(RinDriverV3TimerEvent) == 32u,
@@ -1973,7 +2138,7 @@ _Static_assert(sizeof(RinDriverV3MemorySlice) == 24u,
                "NDRV v3 memory slice ABI drift");
 _Static_assert(sizeof(RinDriverV3DmaSegment) == 16u,
                "NDRV v3 DMA segment ABI drift");
-_Static_assert(sizeof(RinDriverContextV3) == 128u,
+_Static_assert(sizeof(RinDriverContextV3) == 248u,
                "NDRV v3 context ABI drift");
 _Static_assert(sizeof(RinDriverV3DeviceRegistration) == 72u,
                "NDRV v3 registration ABI drift");
@@ -1992,6 +2157,8 @@ _Static_assert(sizeof(RinDriverV3NetRxMetadataV1) == 16u &&
                "NDRV v3 network receive metadata ABI drift");
 _Static_assert(sizeof(RinDriverV3NetOpsV4) == 112u,
                "NDRV v3 network recovery operations ABI drift");
+_Static_assert(sizeof(RinDriverV3NetOpsV5) == 128u,
+               "NDRV v3 network control operations ABI drift");
 _Static_assert(offsetof(RinDriverV3NetOps, transmit) == 8u &&
                    offsetof(RinDriverV3NetOps, poll_rx) == 16u &&
                    offsetof(RinDriverV3NetOps, remove) == 24u &&

@@ -22,6 +22,34 @@
     (RIN_DRIVER_V3_CHILD_HOTPLUGGABLE | RIN_DRIVER_V3_CHILD_REMOVABLE)
 #define RIN_DRIVER_V3_CHILD_HARDWARE_ID_MAX 64u
 #define RIN_DRIVER_V3_CHILD_NAME_MAX 32u
+#define RIN_DRIVER_V3_CHILD_DESCRIPTOR_VERSION_V1 \
+    RIN_DRIVER_SERVICES_V3_VERSION
+/* V1.1 is the same fixed-size descriptor with an OS-resolved PCI location in
+ * reserved[0]. The driver supplies a location hint only; the kernel resolves
+ * it against its live PCI catalog before granting any device resources. */
+#define RIN_DRIVER_V3_CHILD_DESCRIPTOR_VERSION_PCI_V1 UINT32_C(0x00010001)
+/* V1.2 logical children may delegate resources to a signed, parent-owned
+ * transport provider. reserved[0] carries a pointer to a static provider
+ * table in the signed parent image during publish; the kernel snapshots the
+ * table and clears the pointer before publishing the child descriptor. Keep
+ * its callback and context alive until the child is removed. The published
+ * descriptor stores the provider's capability grant in reserved[1]. */
+#define RIN_DRIVER_V3_CHILD_DESCRIPTOR_VERSION_RESOURCE_V1 UINT32_C(0x00010002)
+#define RIN_DRIVER_V3_CHILD_RESOURCE_BROKER_V1_VERSION UINT32_C(0x00010000)
+#define RIN_DRIVER_V3_CHILD_RESOURCE_BROKER_V1_FLAG_POWER_MANAGEMENT \
+    UINT64_C(0x0000000000000001)
+#define RIN_DRIVER_V3_CHILD_RESOURCE_BROKER_V1_FLAG_MASK \
+    RIN_DRIVER_V3_CHILD_RESOURCE_BROKER_V1_FLAG_POWER_MANAGEMENT
+#define RIN_DRIVER_V3_CHILD_RESOURCE_BROKER_V1_CAPABILITIES \
+    (RIN_DRIVER_V3_CAP_DMA_ISOLATED | RIN_DRIVER_V3_CAP_BAR | \
+     RIN_DRIVER_V3_CAP_MSI | RIN_DRIVER_V3_CAP_MSIX | \
+     RIN_DRIVER_V3_CAP_TIMER | RIN_DRIVER_V3_CAP_REGISTER | \
+     RIN_DRIVER_V3_CAP_DMA_START | RIN_DRIVER_V3_CAP_DMA_CONTIGUOUS | \
+     RIN_DRIVER_V3_CAP_DMA_STOP)
+#define RIN_DRIVER_V3_CHILD_RESOURCE_REQUEST_V1_VERSION UINT32_C(0x00010000)
+#define RIN_DRIVER_V3_CHILD_PCI_LOCATION(segment, bus, device, function) \
+    ((uint64_t)(segment) | ((uint64_t)(bus) << 16u) | \
+     ((uint64_t)(device) << 24u) | ((uint64_t)(function) << 29u))
 #define RIN_DRIVER_V3_FIRMWARE_NAME_MAX 128u
 #define RIN_DRIVER_V3_FIRMWARE_MAX_READ UINT32_C(65536)
 #define RIN_DRIVER_V3_IRQ_EVENT_MAX_BATCH 64u
@@ -129,6 +157,31 @@ typedef struct RinDriverV3FirmwareInfo {
     uint64_t reserved[2];
 } RinDriverV3FirmwareInfo;
 
+/* A pinned entry from the signed firmware catalog embedded in this NDRV
+ * image. The NDRV signature authenticates the entry digest and signer. */
+typedef struct RinDriverV3FirmwareCatalogLeaseV1 {
+    uint32_t struct_size;
+    uint32_t version;
+    RinDriverV3Lease lease;
+    uint64_t length;
+    uint32_t flags;
+    uint32_t reserved0;
+    uint8_t sha256[32];
+    uint8_t trusted_key_id[32];
+    uint64_t reserved[2];
+} RinDriverV3FirmwareCatalogLeaseV1;
+
+#define RIN_DRIVER_V3_FIRMWARE_CATALOG_LEASE_V1_VERSION \
+    UINT32_C(0x00010000)
+
+#if defined(__cplusplus)
+static_assert(sizeof(RinDriverV3FirmwareCatalogLeaseV1) == 112u,
+              "NDRV signed firmware catalog lease ABI drift");
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(sizeof(RinDriverV3FirmwareCatalogLeaseV1) == 112u,
+               "NDRV signed firmware catalog lease ABI drift");
+#endif
+
 typedef struct RinDriverV3ChildDescriptor {
     uint32_t struct_size;
     uint32_t version;
@@ -149,6 +202,116 @@ typedef struct RinDriverV3ChildDescriptor {
     char name[RIN_DRIVER_V3_CHILD_NAME_MAX];
     uint64_t reserved[2];
 } RinDriverV3ChildDescriptor;
+
+typedef enum RinDriverV3ChildResourceOperationV1 {
+    RIN_DRIVER_V3_CHILD_RESOURCE_DOMAIN_CREATE = 1,
+    RIN_DRIVER_V3_CHILD_RESOURCE_DOMAIN_DESTROY = 2,
+    RIN_DRIVER_V3_CHILD_RESOURCE_DMA_ALLOCATE = 3,
+    RIN_DRIVER_V3_CHILD_RESOURCE_DMA_RELEASE = 4,
+    RIN_DRIVER_V3_CHILD_RESOURCE_DMA_MAP_SG = 5,
+    RIN_DRIVER_V3_CHILD_RESOURCE_DMA_SYNC = 6,
+    RIN_DRIVER_V3_CHILD_RESOURCE_BAR_MAP = 7,
+    RIN_DRIVER_V3_CHILD_RESOURCE_BAR_UNMAP = 8,
+    RIN_DRIVER_V3_CHILD_RESOURCE_IRQ_ACQUIRE = 9,
+    RIN_DRIVER_V3_CHILD_RESOURCE_IRQ_RELEASE = 10,
+    RIN_DRIVER_V3_CHILD_RESOURCE_TIMER_ARM = 11,
+    RIN_DRIVER_V3_CHILD_RESOURCE_TIMER_CANCEL = 12,
+    RIN_DRIVER_V3_CHILD_RESOURCE_DEVICE_REGISTER = 13,
+    RIN_DRIVER_V3_CHILD_RESOURCE_DEVICE_UNREGISTER = 14,
+    RIN_DRIVER_V3_CHILD_RESOURCE_DEVICE_RESET = 15,
+    RIN_DRIVER_V3_CHILD_RESOURCE_DMA_START = 16,
+    RIN_DRIVER_V3_CHILD_RESOURCE_DMA_STOP = 17,
+    RIN_DRIVER_V3_CHILD_RESOURCE_IRQ_ACQUIRE_INDEX = 18,
+    RIN_DRIVER_V3_CHILD_RESOURCE_DEVICE_SUSPEND = 19,
+    RIN_DRIVER_V3_CHILD_RESOURCE_DEVICE_RESUME = 20,
+    RIN_DRIVER_V3_CHILD_RESOURCE_DMA_PHYSICAL_ADDRESS = 21
+} RinDriverV3ChildResourceOperationV1;
+
+/* The dispatch request is synchronous. Pointer-valued input/output fields
+ * name kernel mappings supplied by the child runtime and are valid only for
+ * the duration of the call. A provider must bind every lease to both child
+ * identity fields and must finish or roll back before returning.
+ * If dispatch fails after returning a nonzero domain/backend cookie, the
+ * runtime invokes the corresponding destroy/release operation. Failed
+ * operations without a cookie must leave no resource behind.
+ *
+ * Operation payloads use values[] as follows:
+ * DOMAIN_CREATE returns domain_cookie; DOMAIN_DESTROY consumes it.
+ * DMA_ALLOCATE: length, alignment in values[0..1]; returns driver address and
+ * IOVA in values[2..3] plus backend_cookie. DMA_MAP_SG uses input/output for
+ * slice/segment arrays, count/capacity, and returns count plus backend_cookie.
+ * DMA_SYNC uses flags for action and values[0..1] for offset/length.
+ * BAR_MAP uses values[0..2] for index/offset/length and returns mapped address
+ * in values[3] plus backend_cookie. IRQ_ACQUIRE returns vector in values[0];
+ * IRQ_ACQUIRE_INDEX consumes values[0] as table index and returns vector in
+ * values[1]; both return backend_cookie.
+ * TIMER_ARM uses values[0..1] for deadline/period and returns backend_cookie.
+ * DEVICE_REGISTER uses input for RinDriverV3DeviceRegistration and returns
+ * backend_cookie. DEVICE_RESET uses values[0] for timeout milliseconds.
+ * DMA_PHYSICAL_ADDRESS consumes backend_cookie and returns values[0]. The
+ * remaining release, DMA_START/STOP, and power operations use their named
+ * cookie, child identity, and flags fields. */
+typedef struct RinDriverV3ChildResourceRequestV1 {
+    uint32_t struct_size;
+    uint32_t version;
+    uint32_t operation;
+    uint32_t flags;
+    uint64_t child_device;
+    uint64_t child_generation;
+    uint64_t domain_cookie;
+    uint64_t backend_cookie;
+    uint64_t values[4];
+    uint64_t input;
+    uint64_t output;
+    uint32_t count;
+    uint32_t capacity;
+    uint32_t width;
+    uint32_t reserved0;
+    uint64_t reserved[2];
+} RinDriverV3ChildResourceRequestV1;
+
+typedef int (*RinDriverV3ChildResourceDispatchV1)(
+    uint64_t context, RinDriverV3ChildResourceRequestV1* request);
+
+typedef struct RinDriverV3ChildResourceBrokerV1 {
+    uint32_t struct_size;
+    uint32_t version;
+    uint64_t flags;
+    uint64_t capabilities;
+    uint64_t context;
+    RinDriverV3ChildResourceDispatchV1 dispatch;
+    uint64_t reserved[2];
+} RinDriverV3ChildResourceBrokerV1;
+
+/* V1.2 kernel validation requires dispatch and any nonzero context to point
+ * into the signed parent image graph. Static module state is the supported
+ * context storage for this broker. */
+
+#if defined(__cplusplus)
+static_assert(sizeof(RinDriverV3ChildResourceRequestV1) == 128u,
+              "NDRV child-resource request ABI drift");
+static_assert(offsetof(RinDriverV3ChildResourceRequestV1, reserved) == 112u,
+              "NDRV child-resource request offset drift");
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(sizeof(RinDriverV3ChildResourceRequestV1) == 128u,
+               "NDRV child-resource request ABI drift");
+_Static_assert(offsetof(RinDriverV3ChildResourceRequestV1, reserved) == 112u,
+               "NDRV child-resource request offset drift");
+#endif
+
+static inline uint64_t rin_driver_v3_child_resources_from_capabilities(
+    uint64_t capabilities)
+{
+    uint64_t resources = 0u;
+    if ((capabilities & RIN_DRIVER_V3_CAP_BAR) != 0u)
+        resources |= RIN_DRIVER_RESOURCE_MMIO;
+    if ((capabilities & RIN_DRIVER_V3_CAP_DMA_ISOLATED) != 0u)
+        resources |= RIN_DRIVER_RESOURCE_DMA;
+    if ((capabilities &
+         (RIN_DRIVER_V3_CAP_MSI | RIN_DRIVER_V3_CAP_MSIX)) != 0u)
+        resources |= RIN_DRIVER_RESOURCE_IRQ;
+    return resources;
+}
 
 typedef struct RinDriverV3ChildDevice {
     uint32_t struct_size;
@@ -173,7 +336,9 @@ typedef enum RinDriverV3PropertyKey {
     RIN_DRIVER_V3_PROPERTY_REVISION = 7,
     RIN_DRIVER_V3_PROPERTY_AVAILABLE_RESOURCES = 8,
     RIN_DRIVER_V3_PROPERTY_GENERATION = 9,
-    RIN_DRIVER_V3_PROPERTY_BAR_LENGTH = 10
+    RIN_DRIVER_V3_PROPERTY_BAR_LENGTH = 10,
+    /* ACPI _WOV result for the device's exact PCI companion. */
+    RIN_DRIVER_V3_PROPERTY_ACPI_WOV = 11
 } RinDriverV3PropertyKey;
 
 typedef enum RinDriverV3PropertyType {
@@ -211,6 +376,10 @@ typedef RinDriverV3Result (*RinDriverV3IrqPollFn)(
 typedef RinDriverV3Result (*RinDriverV3IrqRouteFn)(
     uint64_t api_context, uint64_t session, RinDriverV3Lease irq_lease,
     RinDriverV3IrqRouteV1* route_out);
+/* Wait until an absolute monotonic deadline or an implementation-defined
+ * event. Callers must recheck the device condition after every wake. */
+typedef RinDriverV3Result (*RinDriverV3WaitUntilFn)(
+    uint64_t api_context, uint64_t session, uint64_t deadline_ns);
 typedef RinDriverV3Result (*RinDriverV3FirmwareOpenFn)(
     uint64_t api_context, uint64_t session, const char* name,
     uint32_t name_length, RinDriverV3FirmwareInfo* output);
@@ -220,6 +389,16 @@ typedef RinDriverV3Result (*RinDriverV3FirmwareReadFn)(
 typedef RinDriverV3Result (*RinDriverV3FirmwareReleaseFn)(
     uint64_t api_context, uint64_t session, RinDriverV3Lease firmware,
     uint64_t generation);
+typedef RinDriverV3Result (*RinDriverV3FirmwareCatalogOpenFn)(
+    uint64_t api_context, uint64_t session, const char* name,
+    uint32_t name_length, RinDriverV3FirmwareCatalogLeaseV1* output);
+typedef RinDriverV3Result (*RinDriverV3FirmwareCatalogReadFn)(
+    uint64_t api_context, uint64_t session,
+    const RinDriverV3FirmwareCatalogLeaseV1* lease, uint64_t offset,
+    void* output, uint32_t capacity, uint32_t* bytes_read);
+typedef RinDriverV3Result (*RinDriverV3FirmwareCatalogReleaseFn)(
+    uint64_t api_context, uint64_t session,
+    RinDriverV3FirmwareCatalogLeaseV1* lease);
 typedef RinDriverV3Result (*RinDriverV3ChildPublishFn)(
     uint64_t api_context, uint64_t session,
     const RinDriverV3ChildDescriptor* descriptor,
@@ -227,6 +406,9 @@ typedef RinDriverV3Result (*RinDriverV3ChildPublishFn)(
 typedef RinDriverV3Result (*RinDriverV3ChildRemoveFn)(
     uint64_t api_context, uint64_t session, RinDriverV3Lease child,
     uint64_t generation);
+typedef RinDriverV3Result (*RinDriverV3ChildRemoveExFn)(
+    uint64_t api_context, uint64_t session, RinDriverV3Lease child,
+    uint64_t generation, RinDriverKernelModuleStopReasonV1 reason);
 typedef RinDriverV3Result (*RinDriverV3PropertyGetFn)(
     uint64_t api_context, uint64_t session, uint32_t key, uint32_t index,
     RinDriverV3Property* output);
@@ -286,7 +468,30 @@ typedef struct RinDriverServicesV3 {
 #if UINTPTR_MAX == UINT32_MAX
     uint32_t irq_route_padding;
 #endif
-    uint64_t reserved[3];
+    /* Optional V1 extension occupying a former reserved pointer slot. */
+    RinDriverV3WaitUntilFn wait_until;
+#if UINTPTR_MAX == UINT32_MAX
+    uint32_t wait_until_padding;
+#endif
+    uint64_t reserved[2];
+    /* Optional, size-gated tail extension. */
+    RinDriverV3ChildRemoveExFn child_remove_ex;
+#if UINTPTR_MAX == UINT32_MAX
+    uint32_t child_remove_ex_padding;
+#endif
+    /* Optional V1 extension, guarded by struct_size for older modules. */
+    RinDriverV3FirmwareCatalogOpenFn firmware_catalog_open;
+#if UINTPTR_MAX == UINT32_MAX
+    uint32_t firmware_catalog_open_padding;
+#endif
+    RinDriverV3FirmwareCatalogReadFn firmware_catalog_read;
+#if UINTPTR_MAX == UINT32_MAX
+    uint32_t firmware_catalog_read_padding;
+#endif
+    RinDriverV3FirmwareCatalogReleaseFn firmware_catalog_release;
+#if UINTPTR_MAX == UINT32_MAX
+    uint32_t firmware_catalog_release_padding;
+#endif
 } RinDriverServicesV3;
 
 static inline const RinDriverServicesV3* rin_driver_services_v3_get(
@@ -305,7 +510,13 @@ static inline const RinDriverServicesV3* rin_driver_services_v3_get(
         (api->services_api_address & (sizeof(uint32_t) - 1u)) != 0u)
         return NULL;
     services = (const RinDriverServicesV3*)(uintptr_t)api->services_api_address;
-    if (services->struct_size < sizeof(*services) ||
+    if (services->struct_size <
+            offsetof(RinDriverServicesV3, child_remove_ex) ||
+        (services->struct_size >
+             offsetof(RinDriverServicesV3, firmware_catalog_open) &&
+         services->struct_size <
+             offsetof(RinDriverServicesV3, firmware_catalog_release) +
+                 sizeof(services->firmware_catalog_release)) ||
         services->version != RIN_DRIVER_SERVICES_V3_VERSION ||
         (services->capabilities != 0u && services->api_context == 0u) ||
         (services->capabilities & ~known) != 0u ||
@@ -315,7 +526,6 @@ static inline const RinDriverServicesV3* rin_driver_services_v3_get(
           (api->capabilities & RIN_DRIVER_V3_CAP_MSIX) == 0u ||
           !services->irq_route)) ||
         services->reserved[0] != 0u || services->reserved[1] != 0u ||
-        services->reserved[2] != 0u ||
         (((services->capabilities & RIN_DRIVER_V3_CAP_IOPORT) != 0u) &&
          (!services->ioport_acquire || !services->ioport_read ||
           !services->ioport_write || !services->ioport_release)) ||
@@ -328,7 +538,17 @@ static inline const RinDriverServicesV3* rin_driver_services_v3_get(
          (!services->child_publish || !services->child_remove)) ||
         (((services->capabilities &
            RIN_DRIVER_V3_CAP_DEVICE_PROPERTIES) != 0u) &&
-         !services->property_get))
+         !services->property_get) ||
+        (services->struct_size >=
+             offsetof(RinDriverServicesV3, firmware_catalog_release) +
+                 sizeof(services->firmware_catalog_release) &&
+         (services->firmware_catalog_open ||
+          services->firmware_catalog_read ||
+          services->firmware_catalog_release) &&
+         ((services->capabilities & RIN_DRIVER_V3_CAP_FIRMWARE) == 0u ||
+          !services->firmware_catalog_open ||
+          !services->firmware_catalog_read ||
+          !services->firmware_catalog_release)))
         return NULL;
 #if UINTPTR_MAX == UINT32_MAX
     if (services->ioport_acquire_padding != 0u ||
@@ -342,7 +562,28 @@ static inline const RinDriverServicesV3* rin_driver_services_v3_get(
         services->firmware_release_padding != 0u ||
         services->child_publish_padding != 0u ||
         services->child_remove_padding != 0u ||
-        services->property_get_padding != 0u)
+        services->property_get_padding != 0u ||
+        services->wait_until_padding != 0u)
+        return NULL;
+    if (services->struct_size >=
+            offsetof(RinDriverServicesV3, child_remove_ex_padding) +
+                sizeof(services->child_remove_ex_padding) &&
+        services->child_remove_ex_padding != 0u)
+        return NULL;
+    if (services->struct_size >=
+            offsetof(RinDriverServicesV3, firmware_catalog_open_padding) +
+                sizeof(services->firmware_catalog_open_padding) &&
+        services->firmware_catalog_open_padding != 0u)
+        return NULL;
+    if (services->struct_size >=
+            offsetof(RinDriverServicesV3, firmware_catalog_read_padding) +
+                sizeof(services->firmware_catalog_read_padding) &&
+        services->firmware_catalog_read_padding != 0u)
+        return NULL;
+    if (services->struct_size >=
+            offsetof(RinDriverServicesV3, firmware_catalog_release_padding) +
+                sizeof(services->firmware_catalog_release_padding) &&
+        services->firmware_catalog_release_padding != 0u)
         return NULL;
 #endif
     return services;
@@ -356,6 +597,19 @@ static inline int rin_driver_services_v3_has(
            (services->capabilities & capability) == capability;
 }
 
+static inline int rin_driver_services_v3_has_firmware_catalog(
+    const RinDriverApiV3* api, const RinDriverServicesV3* services) {
+    const uint32_t required_size = (uint32_t)(
+        offsetof(RinDriverServicesV3, firmware_catalog_release) +
+        sizeof(services->firmware_catalog_release));
+    return api && services && services->struct_size >= required_size &&
+           (api->capabilities & RIN_DRIVER_V3_CAP_FIRMWARE) != 0u &&
+           (services->capabilities & RIN_DRIVER_V3_CAP_FIRMWARE) != 0u &&
+           services->firmware_catalog_open &&
+           services->firmware_catalog_read &&
+           services->firmware_catalog_release;
+}
+
 static inline int rin_driver_services_v3_bytes_zero(
     const void* memory, uint32_t size) {
     const uint8_t* bytes = (const uint8_t*)memory;
@@ -363,6 +617,22 @@ static inline int rin_driver_services_v3_bytes_zero(
         if (bytes[index] != 0u) return 0;
     }
     return 1;
+}
+
+static inline int rin_driver_services_v3_ranges_overlap(
+    const void* first, size_t first_size,
+    const void* second, size_t second_size) {
+    uintptr_t first_begin;
+    uintptr_t second_begin;
+    if (!first || !second || first_size == 0u || second_size == 0u)
+        return 0;
+    first_begin = (uintptr_t)first;
+    second_begin = (uintptr_t)second;
+    if (first_begin > UINTPTR_MAX - first_size ||
+        second_begin > UINTPTR_MAX - second_size)
+        return 1;
+    return first_begin < second_begin + second_size &&
+           second_begin < first_begin + first_size;
 }
 
 static inline void rin_driver_services_v3_zero(void* memory, uint32_t size) {
@@ -377,8 +647,6 @@ static inline int rin_driver_services_v3_result_valid(
 }
 
 #if defined(__cplusplus)
-static_assert(sizeof(RinDriverServicesV3) == 144u,
-              "NDRV v3 services table ABI drift");
 static_assert(offsetof(RinDriverServicesV3, irq_poll) == 56u,
               "NDRV v3 IRQ callback offset drift");
 static_assert(offsetof(RinDriverServicesV3, firmware_open) == 64u,
@@ -389,8 +657,20 @@ static_assert(offsetof(RinDriverServicesV3, property_get) == 104u,
               "NDRV v3 property callback offset drift");
 static_assert(offsetof(RinDriverServicesV3, irq_route) == 112u,
               "NDRV v3 IRQ route extension offset drift");
+static_assert(offsetof(RinDriverServicesV3, wait_until) == 120u,
+              "NDRV v3 wait extension offset drift");
+static_assert(offsetof(RinDriverServicesV3, child_remove_ex) == 144u,
+              "NDRV v3 child removal extension offset drift");
+static_assert(offsetof(RinDriverServicesV3, firmware_catalog_open) == 152u,
+              "NDRV v3 firmware catalog open extension offset drift");
+static_assert(offsetof(RinDriverServicesV3, firmware_catalog_read) == 160u,
+              "NDRV v3 firmware catalog read extension offset drift");
+static_assert(offsetof(RinDriverServicesV3, firmware_catalog_release) == 168u,
+              "NDRV v3 firmware catalog release extension offset drift");
+static_assert(sizeof(RinDriverServicesV3) == 176u,
+              "NDRV v3 services tail extension drift");
 #elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
-_Static_assert(sizeof(RinDriverServicesV3) == 144u,
+_Static_assert(sizeof(RinDriverServicesV3) == 176u,
                "NDRV v3 services table ABI drift");
 _Static_assert(offsetof(RinDriverServicesV3, irq_poll) == 56u,
                "NDRV v3 IRQ callback offset drift");
@@ -402,6 +682,16 @@ _Static_assert(offsetof(RinDriverServicesV3, property_get) == 104u,
                "NDRV v3 property callback offset drift");
 _Static_assert(offsetof(RinDriverServicesV3, irq_route) == 112u,
                "NDRV v3 IRQ route extension offset drift");
+_Static_assert(offsetof(RinDriverServicesV3, wait_until) == 120u,
+               "NDRV v3 wait extension offset drift");
+_Static_assert(offsetof(RinDriverServicesV3, child_remove_ex) == 144u,
+               "NDRV v3 child removal extension offset drift");
+_Static_assert(offsetof(RinDriverServicesV3, firmware_catalog_open) == 152u,
+               "NDRV v3 firmware catalog open extension offset drift");
+_Static_assert(offsetof(RinDriverServicesV3, firmware_catalog_read) == 160u,
+               "NDRV v3 firmware catalog read extension offset drift");
+_Static_assert(offsetof(RinDriverServicesV3, firmware_catalog_release) == 168u,
+               "NDRV v3 firmware catalog release extension offset drift");
 #endif
 
 static inline int rin_driver_v3_ioport_lease_valid(
@@ -445,8 +735,13 @@ static inline int rin_driver_v3_firmware_name_valid(
 
 static inline int rin_driver_v3_child_descriptor_valid(
     const RinDriverV3ChildDescriptor* descriptor) {
+    int pci_location;
     if (!descriptor || descriptor->struct_size < sizeof(*descriptor) ||
-        descriptor->version != RIN_DRIVER_SERVICES_V3_VERSION ||
+        (descriptor->version != RIN_DRIVER_V3_CHILD_DESCRIPTOR_VERSION_V1 &&
+         descriptor->version !=
+             RIN_DRIVER_V3_CHILD_DESCRIPTOR_VERSION_PCI_V1 &&
+         descriptor->version !=
+             RIN_DRIVER_V3_CHILD_DESCRIPTOR_VERSION_RESOURCE_V1) ||
         descriptor->bus_type == 0u || descriptor->parent_device == 0u ||
         descriptor->hardware_id_length == 0u ||
         descriptor->hardware_id_length >=
@@ -464,8 +759,24 @@ static inline int rin_driver_v3_child_descriptor_valid(
         !rin_driver_services_v3_bytes_zero(
             descriptor->name + descriptor->name_length + 1u,
             RIN_DRIVER_V3_CHILD_NAME_MAX - descriptor->name_length - 1u) ||
-        !rin_driver_services_v3_bytes_zero(
-            descriptor->reserved, sizeof(descriptor->reserved)))
+        (descriptor->version == RIN_DRIVER_V3_CHILD_DESCRIPTOR_VERSION_V1 &&
+         !rin_driver_services_v3_bytes_zero(
+             descriptor->reserved, sizeof(descriptor->reserved))) ||
+        (descriptor->version ==
+             RIN_DRIVER_V3_CHILD_DESCRIPTOR_VERSION_RESOURCE_V1 &&
+         descriptor->bus_type == RIN_DRIVER_BUS_PCI))
+        return 0;
+    pci_location = descriptor->version ==
+        RIN_DRIVER_V3_CHILD_DESCRIPTOR_VERSION_PCI_V1;
+    if (pci_location &&
+        (descriptor->bus_type != RIN_DRIVER_BUS_PCI ||
+         (descriptor->reserved[0] >> 32u) != 0u ||
+         descriptor->reserved[1] != 0u))
+        return 0;
+    if (descriptor->version ==
+            RIN_DRIVER_V3_CHILD_DESCRIPTOR_VERSION_RESOURCE_V1 &&
+        (descriptor->reserved[1] &
+             ~RIN_DRIVER_V3_CHILD_RESOURCE_BROKER_V1_CAPABILITIES) != 0u)
         return 0;
     for (uint32_t index = 0u; index < descriptor->hardware_id_length;
          ++index) {
@@ -652,6 +963,27 @@ static inline RinDriverV3Result rin_driver_v3_irq_poll(
     return RIN_DRIVER_V3_OK;
 }
 
+static inline int rin_driver_v3_wait_until_available(
+    const RinDriverApiV3* api, uint64_t session)
+{
+    const RinDriverServicesV3* services = rin_driver_services_v3_get(api);
+    return services && session != 0u && services->wait_until != NULL;
+}
+
+static inline RinDriverV3Result rin_driver_v3_wait_until(
+    const RinDriverApiV3* api, uint64_t session, uint64_t deadline_ns)
+{
+    const RinDriverServicesV3* services = rin_driver_services_v3_get(api);
+    RinDriverV3Result result;
+    if (!services || session == 0u || deadline_ns == 0u)
+        return RIN_DRIVER_V3_INVALID;
+    if (!services->wait_until) return RIN_DRIVER_V3_UNSUPPORTED;
+    result = services->wait_until(
+        services->api_context, session, deadline_ns);
+    return rin_driver_services_v3_result_valid(result)
+        ? result : RIN_DRIVER_V3_BACKEND_FAILED;
+}
+
 static inline int rin_driver_v3_irq_route_v1_valid(
     const RinDriverV3IrqRouteV1* route)
 {
@@ -812,6 +1144,165 @@ static inline RinDriverV3Result rin_driver_v3_firmware_release(
     }
 }
 
+static inline int rin_driver_v3_firmware_catalog_lease_v1_valid(
+    const RinDriverV3FirmwareCatalogLeaseV1* lease) {
+    uint8_t digest_nonzero = 0u;
+    uint8_t key_nonzero = 0u;
+    if (!lease || lease->struct_size != sizeof(*lease) ||
+        lease->version !=
+            RIN_DRIVER_V3_FIRMWARE_CATALOG_LEASE_V1_VERSION ||
+        lease->lease == 0u || lease->length == 0u ||
+        lease->length > RIN_DRIVER_V3_FIRMWARE_CATALOG_MAX_SIZE ||
+        lease->flags != (RIN_DRIVER_V3_FIRMWARE_AUTHENTICATED |
+                         RIN_DRIVER_V3_FIRMWARE_EMBEDDED) ||
+        lease->reserved0 != 0u ||
+        !rin_driver_services_v3_bytes_zero(
+            lease->reserved, sizeof(lease->reserved)))
+        return 0;
+    for (uint32_t index = 0u; index < sizeof(lease->sha256); ++index)
+        digest_nonzero |= lease->sha256[index];
+    for (uint32_t index = 0u; index < sizeof(lease->trusted_key_id); ++index)
+        key_nonzero |= lease->trusted_key_id[index];
+    return digest_nonzero != 0u && key_nonzero != 0u;
+}
+
+static inline RinDriverV3Result
+rin_driver_v3_firmware_catalog_open_cleanup_v1(
+    const RinDriverServicesV3* services, uint64_t session,
+    RinDriverV3FirmwareCatalogLeaseV1* output,
+    RinDriverV3Result open_result) {
+    RinDriverV3Result release_result = RIN_DRIVER_V3_OK;
+    if (output->lease != 0u) {
+        release_result = services->firmware_catalog_release(
+            services->api_context, session, output);
+        if (!rin_driver_services_v3_result_valid(release_result))
+            release_result = RIN_DRIVER_V3_BACKEND_FAILED;
+        if (release_result != RIN_DRIVER_V3_OK)
+            return release_result;
+    }
+    rin_driver_services_v3_zero(output, sizeof(*output));
+    output->struct_size = sizeof(*output);
+    output->version = RIN_DRIVER_V3_FIRMWARE_CATALOG_LEASE_V1_VERSION;
+    return open_result;
+}
+
+static inline RinDriverV3Result rin_driver_v3_firmware_catalog_open_v1(
+    const RinDriverApiV3* api, uint64_t session, const char* name,
+    uint32_t name_length, RinDriverV3FirmwareCatalogLeaseV1* output) {
+    const RinDriverServicesV3* services = rin_driver_services_v3_get(api);
+    RinDriverV3Result result;
+    int output_disjoint = output &&
+        !rin_driver_services_v3_ranges_overlap(
+            output, sizeof(*output), name, name_length) &&
+        !rin_driver_services_v3_ranges_overlap(
+            output, sizeof(*output), api, api ? sizeof(*api) : 0u) &&
+        !rin_driver_services_v3_ranges_overlap(
+            output, sizeof(*output), services,
+            services ? services->struct_size : 0u);
+    if (output_disjoint) {
+        rin_driver_services_v3_zero(output, sizeof(*output));
+        output->struct_size = sizeof(*output);
+        output->version = RIN_DRIVER_V3_FIRMWARE_CATALOG_LEASE_V1_VERSION;
+    }
+    if (!services || !name || !output || session == 0u ||
+        !output_disjoint ||
+        !rin_driver_v3_firmware_name_valid(name, name_length))
+        return RIN_DRIVER_V3_INVALID;
+    if (!rin_driver_services_v3_has_firmware_catalog(api, services))
+        return RIN_DRIVER_V3_UNSUPPORTED;
+    result = services->firmware_catalog_open(
+        services->api_context, session, name, name_length, output);
+    if (!rin_driver_services_v3_result_valid(result))
+        result = RIN_DRIVER_V3_BACKEND_FAILED;
+    if (result != RIN_DRIVER_V3_OK)
+        return rin_driver_v3_firmware_catalog_open_cleanup_v1(
+            services, session, output, result);
+    if (!rin_driver_v3_firmware_catalog_lease_v1_valid(output)) {
+        /* Keep a failed cleanup token in caller storage. The caller can retry
+         * firmware_catalog_release during its normal unwind path; discarding
+         * it here would pin the signed image until runtime teardown. */
+        return rin_driver_v3_firmware_catalog_open_cleanup_v1(
+            services, session, output, RIN_DRIVER_V3_BACKEND_FAILED);
+    }
+    return RIN_DRIVER_V3_OK;
+}
+
+static inline RinDriverV3Result rin_driver_v3_firmware_catalog_read_v1(
+    const RinDriverApiV3* api, uint64_t session,
+    const RinDriverV3FirmwareCatalogLeaseV1* lease, uint64_t offset,
+    void* output, uint32_t capacity, uint32_t* bytes_read) {
+    const RinDriverServicesV3* services = rin_driver_services_v3_get(api);
+    RinDriverV3Result result;
+    int output_disjoint = output && lease && bytes_read &&
+        !rin_driver_services_v3_ranges_overlap(
+            output, capacity, lease, sizeof(*lease)) &&
+        !rin_driver_services_v3_ranges_overlap(
+            output, capacity, bytes_read, sizeof(*bytes_read)) &&
+        !rin_driver_services_v3_ranges_overlap(
+            output, capacity, api, api ? sizeof(*api) : 0u) &&
+        !rin_driver_services_v3_ranges_overlap(
+            output, capacity, services,
+            services ? services->struct_size : 0u);
+    int count_disjoint = bytes_read &&
+        !rin_driver_services_v3_ranges_overlap(
+            bytes_read, sizeof(*bytes_read), lease,
+            lease ? sizeof(*lease) : 0u) &&
+        !rin_driver_services_v3_ranges_overlap(
+            bytes_read, sizeof(*bytes_read), output, output ? capacity : 0u) &&
+        !rin_driver_services_v3_ranges_overlap(
+            bytes_read, sizeof(*bytes_read), api, api ? sizeof(*api) : 0u) &&
+        !rin_driver_services_v3_ranges_overlap(
+            bytes_read, sizeof(*bytes_read), services,
+            services ? services->struct_size : 0u);
+    if (count_disjoint) *bytes_read = 0u;
+    if (output_disjoint && capacity <= RIN_DRIVER_V3_FIRMWARE_MAX_READ)
+        rin_driver_services_v3_zero(output, capacity);
+    if (!services || !lease || !output || !bytes_read || !output_disjoint ||
+        !count_disjoint || session == 0u ||
+        !rin_driver_v3_firmware_catalog_lease_v1_valid(lease) ||
+        capacity == 0u || capacity > RIN_DRIVER_V3_FIRMWARE_MAX_READ ||
+        offset >= lease->length || capacity > lease->length - offset)
+        return RIN_DRIVER_V3_INVALID;
+    if (!rin_driver_services_v3_has_firmware_catalog(api, services))
+        return RIN_DRIVER_V3_UNSUPPORTED;
+    result = services->firmware_catalog_read(
+        services->api_context, session, lease, offset, output, capacity,
+        bytes_read);
+    if (!rin_driver_services_v3_result_valid(result))
+        result = RIN_DRIVER_V3_BACKEND_FAILED;
+    if (result != RIN_DRIVER_V3_OK || *bytes_read != capacity) {
+        if (capacity <= RIN_DRIVER_V3_FIRMWARE_MAX_READ)
+            rin_driver_services_v3_zero(output, capacity);
+        *bytes_read = 0u;
+        return result == RIN_DRIVER_V3_OK ? RIN_DRIVER_V3_BACKEND_FAILED
+                                          : result;
+    }
+    return RIN_DRIVER_V3_OK;
+}
+
+static inline RinDriverV3Result rin_driver_v3_firmware_catalog_release_v1(
+    const RinDriverApiV3* api, uint64_t session,
+    RinDriverV3FirmwareCatalogLeaseV1* lease) {
+    const RinDriverServicesV3* services = rin_driver_services_v3_get(api);
+    RinDriverV3Result result;
+    if (!services || !lease || session == 0u || lease->lease == 0u ||
+        rin_driver_services_v3_ranges_overlap(
+            lease, sizeof(*lease), api, api ? sizeof(*api) : 0u) ||
+        rin_driver_services_v3_ranges_overlap(
+            lease, sizeof(*lease), services,
+            services ? services->struct_size : 0u))
+        return RIN_DRIVER_V3_INVALID;
+    if (!rin_driver_services_v3_has_firmware_catalog(api, services))
+        return RIN_DRIVER_V3_UNSUPPORTED;
+    result = services->firmware_catalog_release(
+        services->api_context, session, lease);
+    if (!rin_driver_services_v3_result_valid(result))
+        result = RIN_DRIVER_V3_BACKEND_FAILED;
+    if (result == RIN_DRIVER_V3_OK)
+        rin_driver_services_v3_zero(lease, sizeof(*lease));
+    return result;
+}
+
 static inline RinDriverV3Result rin_driver_v3_child_publish(
     const RinDriverApiV3* api, uint64_t session,
     const RinDriverV3ChildDescriptor* descriptor,
@@ -886,6 +1377,41 @@ static inline RinDriverV3Result rin_driver_v3_child_remove(
     }
 }
 
+static inline RinDriverV3Result rin_driver_v3_child_remove_ex(
+    const RinDriverApiV3* api, uint64_t session,
+    const RinDriverV3ChildDevice* child,
+    RinDriverKernelModuleStopReasonV1 reason) {
+    const RinDriverServicesV3* services = rin_driver_services_v3_get(api);
+    if (!services || !child || session == 0u ||
+        (uint32_t)reason >
+            (uint32_t)RIN_DRIVER_KERNEL_MODULE_STOP_START_FAILURE ||
+        child->lease == 0u || child->generation == 0u ||
+        child->struct_size < sizeof(*child) ||
+        child->version != RIN_DRIVER_SERVICES_V3_VERSION ||
+        child->device == 0u || child->parent_device == 0u ||
+        child->bus_type == 0u ||
+        (child->flags & ~RIN_DRIVER_V3_CHILD_FLAG_MASK) != 0u ||
+        child->reserved0 != 0u ||
+        !rin_driver_services_v3_bytes_zero(
+            child->reserved, sizeof(child->reserved)) ||
+        !rin_driver_services_v3_has(
+            api, services, RIN_DRIVER_V3_CAP_CHILD_DEVICE))
+        return RIN_DRIVER_V3_INVALID;
+    if (services->struct_size <
+            offsetof(RinDriverServicesV3, child_remove_ex) +
+                sizeof(services->child_remove_ex) ||
+        !services->child_remove_ex) {
+        if (reason == RIN_DRIVER_KERNEL_MODULE_STOP_NORMAL)
+            return rin_driver_v3_child_remove(api, session, child);
+        return RIN_DRIVER_V3_UNSUPPORTED;
+    }
+    RinDriverV3Result result = services->child_remove_ex(
+        services->api_context, session, child->lease, child->generation,
+        reason);
+    return rin_driver_services_v3_result_valid(result)
+        ? result : RIN_DRIVER_V3_BACKEND_FAILED;
+}
+
 static inline RinDriverV3Result rin_driver_v3_property_get(
     const RinDriverApiV3* api, uint64_t session, uint32_t key, uint32_t index,
     RinDriverV3Property* output) {
@@ -897,7 +1423,7 @@ static inline RinDriverV3Result rin_driver_v3_property_get(
     }
     if (!services || !output || session == 0u ||
         (key < RIN_DRIVER_V3_PROPERTY_BUS_TYPE ||
-         key > RIN_DRIVER_V3_PROPERTY_BAR_LENGTH) ||
+         key > RIN_DRIVER_V3_PROPERTY_ACPI_WOV) ||
         (key == RIN_DRIVER_V3_PROPERTY_BAR_LENGTH ? index >= 6u : index != 0u) ||
         !rin_driver_services_v3_has(
             api, services, RIN_DRIVER_V3_CAP_DEVICE_PROPERTIES) ||
@@ -948,6 +1474,13 @@ static inline RinDriverV3Result rin_driver_v3_property_get(
          key == RIN_DRIVER_V3_PROPERTY_GENERATION ||
          key == RIN_DRIVER_V3_PROPERTY_BAR_LENGTH) &&
         output->type != RIN_DRIVER_V3_PROPERTY_U64) {
+        rin_driver_services_v3_zero(output, sizeof(*output));
+        output->struct_size = sizeof(*output);
+        output->version = RIN_DRIVER_SERVICES_V3_VERSION;
+        return RIN_DRIVER_V3_BACKEND_FAILED;
+    }
+    if (key == RIN_DRIVER_V3_PROPERTY_ACPI_WOV &&
+        (output->type != RIN_DRIVER_V3_PROPERTY_U32 || output->value > 1u)) {
         rin_driver_services_v3_zero(output, sizeof(*output));
         output->struct_size = sizeof(*output);
         output->version = RIN_DRIVER_SERVICES_V3_VERSION;

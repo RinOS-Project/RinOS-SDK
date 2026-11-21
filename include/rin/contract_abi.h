@@ -121,6 +121,22 @@ typedef int32_t RinResultCode;
 #define RIN_ACCOUNT_QUERY_BY_NAME           2u
 #define RIN_ACCOUNT_QUERY_BY_INDEX          3u
 #define RIN_ACCOUNT_QUERY_BY_UID_AFTER      4u
+#define RIN_GROUP_QUERY_VERSION             1u
+#define RIN_GROUP_QUERY_BY_GID              1u
+#define RIN_GROUP_QUERY_BY_NAME             2u
+#define RIN_GROUP_QUERY_BY_INDEX            3u
+#define RIN_GROUP_QUERY_BY_GID_AFTER        4u
+#define RIN_GROUP_QUERY_BY_MEMBER_UID       5u
+#define RIN_GROUP_INFO_VERSION              1u
+#define RIN_GROUP_INFO_FLAG_MEMBERSHIP      1u
+#define RIN_GROUP_INFO_FLAG_SNAPSHOT        2u
+#define RIN_GROUP_NAME_MAX                  32u
+#define RIN_GROUP_MAX_MEMBERS               8u
+#define RIN_GROUP_MANAGE_VERSION            1u
+#define RIN_GROUP_MANAGE_CREATE             1u
+#define RIN_GROUP_MANAGE_DELETE             2u
+#define RIN_GROUP_MANAGE_ADD_MEMBER         3u
+#define RIN_GROUP_MANAGE_REMOVE_MEMBER      4u
 #define RIN_ACCOUNT_INFO_FLAG_ACTIVE        1u
 #define RIN_ACCOUNT_INFO_FLAG_ADMIN         2u
 #define RIN_STORAGE_FLAG_READ_ONLY          1u
@@ -328,6 +344,7 @@ typedef int32_t RinResultCode;
 #define RIN_PASS_WEBAUTHN_TRANSPORT_USB     1u
 #define RIN_PASS_WEBAUTHN_TRANSPORT_INTERNAL 2u
 #define RIN_PASS_WEBAUTHN_MAX_CREDENTIALS   8u
+#define RIN_PASS_WEBAUTHN_MAX_ALGORITHMS    8u
 #define RIN_PASS_WEBAUTHN_MAX_CREDENTIAL_ID 128u
 #define RIN_PASS_WEBAUTHN_ORIGIN_MAX        320u
 #define RIN_PASS_WEBAUTHN_RP_ID_STORAGE     256u
@@ -393,8 +410,11 @@ typedef int32_t RinResultCode;
 #define RIN_MANAGEMENT_OPERATION_PACKAGE_LAUNCH 1027u
 #define RIN_MANAGEMENT_OPERATION_PACKAGE_RECOVERY_LAUNCH 1028u
 #define RIN_MANAGEMENT_OPERATION_IME_PROVIDER_GET 1029u
+#define RIN_MANAGEMENT_OPERATION_TTS_PROVIDER_GET 1030u
 #define RIN_MANAGEMENT_IME_PROVIDER_FLAG_SIGNED 1u
 #define RIN_MANAGEMENT_IME_PROVIDER_FLAG_MASK 1u
+#define RIN_MANAGEMENT_TTS_PROVIDER_FLAG_SIGNED 1u
+#define RIN_MANAGEMENT_TTS_PROVIDER_FLAG_MASK 1u
 #define RIN_MANAGEMENT_PACKAGE_SOURCE_LOCAL 0u
 #define RIN_MANAGEMENT_PACKAGE_SOURCE_REPOSITORY 1u
 #define RIN_MANAGEMENT_KIND_DEVICE          1u
@@ -515,6 +535,7 @@ typedef int32_t RinResultCode;
 #define RIN_MANAGEMENT_ACTION_RESIZE        55u
 #define RIN_SERVICE_SCOPE_SYSTEM            1u
 #define RIN_SERVICE_SCOPE_USER              2u
+#define RIN_SERVICE_PUBLICATION_WAIT_VERSION_V1 1u
 #define RIN_SERVICE_INFO_SIZE               688u
 #define RIN_SERVICE_ID_MAX_BYTES            64u
 
@@ -867,6 +888,40 @@ typedef struct RinAccountInfoV1 {
     uint8_t shell[64];
     uint64_t reserved[4];
 } RinAccountInfoV1;
+
+/* A member-UID query uses gid as the exclusive GID cursor and reserved as an optional snapshot token returned in RinGroupInfoV1.reserved[0]. */
+typedef struct RinGroupQueryV1 {
+    uint32_t struct_size;
+    uint16_t version;
+    uint16_t kind;
+    uint32_t gid;
+    uint32_t member_uid;
+    uint8_t name[32];
+    uint64_t reserved;
+} RinGroupQueryV1;
+
+/* Member-UID query results set the membership and snapshot flags and return the snapshot token in reserved[0]. */
+typedef struct RinGroupInfoV1 {
+    uint32_t struct_size;
+    uint16_t version;
+    uint16_t flags;
+    uint32_t gid;
+    uint32_t member_count;
+    uint8_t name[32];
+    uint32_t member_ids[8];
+    uint64_t reserved[45];
+} RinGroupInfoV1;
+
+/* Administrative group database mutations. CREATE returns the allocated GID in gid. */
+typedef struct RinGroupManageV1 {
+    uint32_t struct_size;
+    uint16_t version;
+    uint16_t operation;
+    uint32_t gid;
+    uint32_t member_uid;
+    uint8_t name[32];
+    uint64_t reserved[2];
+} RinGroupManageV1;
 
 #ifndef RIN_SDK_OBJECT_INFO_ABI_DEFINED
 #define RIN_SDK_OBJECT_INFO_ABI_DEFINED
@@ -1484,6 +1539,17 @@ typedef struct RinManagementServiceInfoV1 {
     uint64_t capabilities;
 } RinManagementServiceInfoV1;
 
+/* Generation-bound wait for an authenticated UNIX endpoint published by a system service. The kernel updates publication_generation and result before waking a blocked caller. */
+typedef struct RinServicePublicationWaitV1 {
+    uint32_t struct_size;
+    uint32_t version;
+    uint32_t timeout_ms;
+    uint32_t after_generation;
+    uint32_t publication_generation;
+    int32_t result;
+    uint32_t reserved;
+} RinServicePublicationWaitV1;
+
 typedef struct RinManagementServiceResourcePolicyV1 {
     uint32_t struct_size;
     uint16_t version;
@@ -1640,6 +1706,20 @@ typedef struct RinManagementImeProviderV1 {
     uint8_t publisher_key_id[32];
     uint8_t reserved[32];
 } RinManagementImeProviderV1;
+
+/* Query with package_name set and every other output field zero. The kernel returns a provider only when that signed package declares exactly one entrypoint named "tts" and the executable identity is currently valid. */
+typedef struct RinManagementTtsProviderV1 {
+    uint32_t struct_size;
+    uint16_t version;
+    uint16_t flags;
+    uint64_t namespace_generation;
+    uint8_t package_name[64];
+    uint8_t package_version[32];
+    uint8_t display_name[64];
+    uint8_t service_path[192];
+    uint8_t publisher_key_id[32];
+    uint8_t reserved[32];
+} RinManagementTtsProviderV1;
 
 typedef struct RinManagementPackageStorageInfoV1 {
     uint32_t struct_size;
@@ -2106,6 +2186,31 @@ static_assert(offsetof(RinAccountInfoV1, display_name) == 56, "RinAccountInfoV1.
 static_assert(offsetof(RinAccountInfoV1, home_dir) == 88, "RinAccountInfoV1.home_dir ABI drift");
 static_assert(offsetof(RinAccountInfoV1, shell) == 344, "RinAccountInfoV1.shell ABI drift");
 static_assert(offsetof(RinAccountInfoV1, reserved) == 408, "RinAccountInfoV1.reserved ABI drift");
+static_assert(sizeof(RinGroupQueryV1) == 56, "RinGroupQueryV1 ABI drift");
+static_assert(offsetof(RinGroupQueryV1, struct_size) == 0, "RinGroupQueryV1.struct_size ABI drift");
+static_assert(offsetof(RinGroupQueryV1, version) == 4, "RinGroupQueryV1.version ABI drift");
+static_assert(offsetof(RinGroupQueryV1, kind) == 6, "RinGroupQueryV1.kind ABI drift");
+static_assert(offsetof(RinGroupQueryV1, gid) == 8, "RinGroupQueryV1.gid ABI drift");
+static_assert(offsetof(RinGroupQueryV1, member_uid) == 12, "RinGroupQueryV1.member_uid ABI drift");
+static_assert(offsetof(RinGroupQueryV1, name) == 16, "RinGroupQueryV1.name ABI drift");
+static_assert(offsetof(RinGroupQueryV1, reserved) == 48, "RinGroupQueryV1.reserved ABI drift");
+static_assert(sizeof(RinGroupInfoV1) == 440, "RinGroupInfoV1 ABI drift");
+static_assert(offsetof(RinGroupInfoV1, struct_size) == 0, "RinGroupInfoV1.struct_size ABI drift");
+static_assert(offsetof(RinGroupInfoV1, version) == 4, "RinGroupInfoV1.version ABI drift");
+static_assert(offsetof(RinGroupInfoV1, flags) == 6, "RinGroupInfoV1.flags ABI drift");
+static_assert(offsetof(RinGroupInfoV1, gid) == 8, "RinGroupInfoV1.gid ABI drift");
+static_assert(offsetof(RinGroupInfoV1, member_count) == 12, "RinGroupInfoV1.member_count ABI drift");
+static_assert(offsetof(RinGroupInfoV1, name) == 16, "RinGroupInfoV1.name ABI drift");
+static_assert(offsetof(RinGroupInfoV1, member_ids) == 48, "RinGroupInfoV1.member_ids ABI drift");
+static_assert(offsetof(RinGroupInfoV1, reserved) == 80, "RinGroupInfoV1.reserved ABI drift");
+static_assert(sizeof(RinGroupManageV1) == 64, "RinGroupManageV1 ABI drift");
+static_assert(offsetof(RinGroupManageV1, struct_size) == 0, "RinGroupManageV1.struct_size ABI drift");
+static_assert(offsetof(RinGroupManageV1, version) == 4, "RinGroupManageV1.version ABI drift");
+static_assert(offsetof(RinGroupManageV1, operation) == 6, "RinGroupManageV1.operation ABI drift");
+static_assert(offsetof(RinGroupManageV1, gid) == 8, "RinGroupManageV1.gid ABI drift");
+static_assert(offsetof(RinGroupManageV1, member_uid) == 12, "RinGroupManageV1.member_uid ABI drift");
+static_assert(offsetof(RinGroupManageV1, name) == 16, "RinGroupManageV1.name ABI drift");
+static_assert(offsetof(RinGroupManageV1, reserved) == 48, "RinGroupManageV1.reserved ABI drift");
 static_assert(sizeof(RinObjectInfoV1) == 40, "RinObjectInfoV1 ABI drift");
 static_assert(offsetof(RinObjectInfoV1, struct_size) == 0, "RinObjectInfoV1.struct_size ABI drift");
 static_assert(offsetof(RinObjectInfoV1, version) == 4, "RinObjectInfoV1.version ABI drift");
@@ -2629,6 +2734,14 @@ static_assert(offsetof(RinManagementServiceInfoV1, name) == 152, "RinManagementS
 static_assert(offsetof(RinManagementServiceInfoV1, exec_path) == 216, "RinManagementServiceInfoV1.exec_path ABI drift");
 static_assert(offsetof(RinManagementServiceInfoV1, control_app) == 312, "RinManagementServiceInfoV1.control_app ABI drift");
 static_assert(offsetof(RinManagementServiceInfoV1, capabilities) == 376, "RinManagementServiceInfoV1.capabilities ABI drift");
+static_assert(sizeof(RinServicePublicationWaitV1) == 28, "RinServicePublicationWaitV1 ABI drift");
+static_assert(offsetof(RinServicePublicationWaitV1, struct_size) == 0, "RinServicePublicationWaitV1.struct_size ABI drift");
+static_assert(offsetof(RinServicePublicationWaitV1, version) == 4, "RinServicePublicationWaitV1.version ABI drift");
+static_assert(offsetof(RinServicePublicationWaitV1, timeout_ms) == 8, "RinServicePublicationWaitV1.timeout_ms ABI drift");
+static_assert(offsetof(RinServicePublicationWaitV1, after_generation) == 12, "RinServicePublicationWaitV1.after_generation ABI drift");
+static_assert(offsetof(RinServicePublicationWaitV1, publication_generation) == 16, "RinServicePublicationWaitV1.publication_generation ABI drift");
+static_assert(offsetof(RinServicePublicationWaitV1, result) == 20, "RinServicePublicationWaitV1.result ABI drift");
+static_assert(offsetof(RinServicePublicationWaitV1, reserved) == 24, "RinServicePublicationWaitV1.reserved ABI drift");
 static_assert(sizeof(RinManagementServiceResourcePolicyV1) == 72, "RinManagementServiceResourcePolicyV1 ABI drift");
 static_assert(offsetof(RinManagementServiceResourcePolicyV1, struct_size) == 0, "RinManagementServiceResourcePolicyV1.struct_size ABI drift");
 static_assert(offsetof(RinManagementServiceResourcePolicyV1, version) == 4, "RinManagementServiceResourcePolicyV1.version ABI drift");
@@ -2767,6 +2880,17 @@ static_assert(offsetof(RinManagementImeProviderV1, display_name) == 112, "RinMan
 static_assert(offsetof(RinManagementImeProviderV1, service_path) == 176, "RinManagementImeProviderV1.service_path ABI drift");
 static_assert(offsetof(RinManagementImeProviderV1, publisher_key_id) == 368, "RinManagementImeProviderV1.publisher_key_id ABI drift");
 static_assert(offsetof(RinManagementImeProviderV1, reserved) == 400, "RinManagementImeProviderV1.reserved ABI drift");
+static_assert(sizeof(RinManagementTtsProviderV1) == 432, "RinManagementTtsProviderV1 ABI drift");
+static_assert(offsetof(RinManagementTtsProviderV1, struct_size) == 0, "RinManagementTtsProviderV1.struct_size ABI drift");
+static_assert(offsetof(RinManagementTtsProviderV1, version) == 4, "RinManagementTtsProviderV1.version ABI drift");
+static_assert(offsetof(RinManagementTtsProviderV1, flags) == 6, "RinManagementTtsProviderV1.flags ABI drift");
+static_assert(offsetof(RinManagementTtsProviderV1, namespace_generation) == 8, "RinManagementTtsProviderV1.namespace_generation ABI drift");
+static_assert(offsetof(RinManagementTtsProviderV1, package_name) == 16, "RinManagementTtsProviderV1.package_name ABI drift");
+static_assert(offsetof(RinManagementTtsProviderV1, package_version) == 80, "RinManagementTtsProviderV1.package_version ABI drift");
+static_assert(offsetof(RinManagementTtsProviderV1, display_name) == 112, "RinManagementTtsProviderV1.display_name ABI drift");
+static_assert(offsetof(RinManagementTtsProviderV1, service_path) == 176, "RinManagementTtsProviderV1.service_path ABI drift");
+static_assert(offsetof(RinManagementTtsProviderV1, publisher_key_id) == 368, "RinManagementTtsProviderV1.publisher_key_id ABI drift");
+static_assert(offsetof(RinManagementTtsProviderV1, reserved) == 400, "RinManagementTtsProviderV1.reserved ABI drift");
 static_assert(sizeof(RinManagementPackageStorageInfoV1) == 88, "RinManagementPackageStorageInfoV1 ABI drift");
 static_assert(offsetof(RinManagementPackageStorageInfoV1, struct_size) == 0, "RinManagementPackageStorageInfoV1.struct_size ABI drift");
 static_assert(offsetof(RinManagementPackageStorageInfoV1, version) == 4, "RinManagementPackageStorageInfoV1.version ABI drift");
@@ -3180,6 +3304,31 @@ _Static_assert(offsetof(RinAccountInfoV1, display_name) == 56, "RinAccountInfoV1
 _Static_assert(offsetof(RinAccountInfoV1, home_dir) == 88, "RinAccountInfoV1.home_dir ABI drift");
 _Static_assert(offsetof(RinAccountInfoV1, shell) == 344, "RinAccountInfoV1.shell ABI drift");
 _Static_assert(offsetof(RinAccountInfoV1, reserved) == 408, "RinAccountInfoV1.reserved ABI drift");
+_Static_assert(sizeof(RinGroupQueryV1) == 56, "RinGroupQueryV1 ABI drift");
+_Static_assert(offsetof(RinGroupQueryV1, struct_size) == 0, "RinGroupQueryV1.struct_size ABI drift");
+_Static_assert(offsetof(RinGroupQueryV1, version) == 4, "RinGroupQueryV1.version ABI drift");
+_Static_assert(offsetof(RinGroupQueryV1, kind) == 6, "RinGroupQueryV1.kind ABI drift");
+_Static_assert(offsetof(RinGroupQueryV1, gid) == 8, "RinGroupQueryV1.gid ABI drift");
+_Static_assert(offsetof(RinGroupQueryV1, member_uid) == 12, "RinGroupQueryV1.member_uid ABI drift");
+_Static_assert(offsetof(RinGroupQueryV1, name) == 16, "RinGroupQueryV1.name ABI drift");
+_Static_assert(offsetof(RinGroupQueryV1, reserved) == 48, "RinGroupQueryV1.reserved ABI drift");
+_Static_assert(sizeof(RinGroupInfoV1) == 440, "RinGroupInfoV1 ABI drift");
+_Static_assert(offsetof(RinGroupInfoV1, struct_size) == 0, "RinGroupInfoV1.struct_size ABI drift");
+_Static_assert(offsetof(RinGroupInfoV1, version) == 4, "RinGroupInfoV1.version ABI drift");
+_Static_assert(offsetof(RinGroupInfoV1, flags) == 6, "RinGroupInfoV1.flags ABI drift");
+_Static_assert(offsetof(RinGroupInfoV1, gid) == 8, "RinGroupInfoV1.gid ABI drift");
+_Static_assert(offsetof(RinGroupInfoV1, member_count) == 12, "RinGroupInfoV1.member_count ABI drift");
+_Static_assert(offsetof(RinGroupInfoV1, name) == 16, "RinGroupInfoV1.name ABI drift");
+_Static_assert(offsetof(RinGroupInfoV1, member_ids) == 48, "RinGroupInfoV1.member_ids ABI drift");
+_Static_assert(offsetof(RinGroupInfoV1, reserved) == 80, "RinGroupInfoV1.reserved ABI drift");
+_Static_assert(sizeof(RinGroupManageV1) == 64, "RinGroupManageV1 ABI drift");
+_Static_assert(offsetof(RinGroupManageV1, struct_size) == 0, "RinGroupManageV1.struct_size ABI drift");
+_Static_assert(offsetof(RinGroupManageV1, version) == 4, "RinGroupManageV1.version ABI drift");
+_Static_assert(offsetof(RinGroupManageV1, operation) == 6, "RinGroupManageV1.operation ABI drift");
+_Static_assert(offsetof(RinGroupManageV1, gid) == 8, "RinGroupManageV1.gid ABI drift");
+_Static_assert(offsetof(RinGroupManageV1, member_uid) == 12, "RinGroupManageV1.member_uid ABI drift");
+_Static_assert(offsetof(RinGroupManageV1, name) == 16, "RinGroupManageV1.name ABI drift");
+_Static_assert(offsetof(RinGroupManageV1, reserved) == 48, "RinGroupManageV1.reserved ABI drift");
 _Static_assert(sizeof(RinObjectInfoV1) == 40, "RinObjectInfoV1 ABI drift");
 _Static_assert(offsetof(RinObjectInfoV1, struct_size) == 0, "RinObjectInfoV1.struct_size ABI drift");
 _Static_assert(offsetof(RinObjectInfoV1, version) == 4, "RinObjectInfoV1.version ABI drift");
@@ -3703,6 +3852,14 @@ _Static_assert(offsetof(RinManagementServiceInfoV1, name) == 152, "RinManagement
 _Static_assert(offsetof(RinManagementServiceInfoV1, exec_path) == 216, "RinManagementServiceInfoV1.exec_path ABI drift");
 _Static_assert(offsetof(RinManagementServiceInfoV1, control_app) == 312, "RinManagementServiceInfoV1.control_app ABI drift");
 _Static_assert(offsetof(RinManagementServiceInfoV1, capabilities) == 376, "RinManagementServiceInfoV1.capabilities ABI drift");
+_Static_assert(sizeof(RinServicePublicationWaitV1) == 28, "RinServicePublicationWaitV1 ABI drift");
+_Static_assert(offsetof(RinServicePublicationWaitV1, struct_size) == 0, "RinServicePublicationWaitV1.struct_size ABI drift");
+_Static_assert(offsetof(RinServicePublicationWaitV1, version) == 4, "RinServicePublicationWaitV1.version ABI drift");
+_Static_assert(offsetof(RinServicePublicationWaitV1, timeout_ms) == 8, "RinServicePublicationWaitV1.timeout_ms ABI drift");
+_Static_assert(offsetof(RinServicePublicationWaitV1, after_generation) == 12, "RinServicePublicationWaitV1.after_generation ABI drift");
+_Static_assert(offsetof(RinServicePublicationWaitV1, publication_generation) == 16, "RinServicePublicationWaitV1.publication_generation ABI drift");
+_Static_assert(offsetof(RinServicePublicationWaitV1, result) == 20, "RinServicePublicationWaitV1.result ABI drift");
+_Static_assert(offsetof(RinServicePublicationWaitV1, reserved) == 24, "RinServicePublicationWaitV1.reserved ABI drift");
 _Static_assert(sizeof(RinManagementServiceResourcePolicyV1) == 72, "RinManagementServiceResourcePolicyV1 ABI drift");
 _Static_assert(offsetof(RinManagementServiceResourcePolicyV1, struct_size) == 0, "RinManagementServiceResourcePolicyV1.struct_size ABI drift");
 _Static_assert(offsetof(RinManagementServiceResourcePolicyV1, version) == 4, "RinManagementServiceResourcePolicyV1.version ABI drift");
@@ -3841,6 +3998,17 @@ _Static_assert(offsetof(RinManagementImeProviderV1, display_name) == 112, "RinMa
 _Static_assert(offsetof(RinManagementImeProviderV1, service_path) == 176, "RinManagementImeProviderV1.service_path ABI drift");
 _Static_assert(offsetof(RinManagementImeProviderV1, publisher_key_id) == 368, "RinManagementImeProviderV1.publisher_key_id ABI drift");
 _Static_assert(offsetof(RinManagementImeProviderV1, reserved) == 400, "RinManagementImeProviderV1.reserved ABI drift");
+_Static_assert(sizeof(RinManagementTtsProviderV1) == 432, "RinManagementTtsProviderV1 ABI drift");
+_Static_assert(offsetof(RinManagementTtsProviderV1, struct_size) == 0, "RinManagementTtsProviderV1.struct_size ABI drift");
+_Static_assert(offsetof(RinManagementTtsProviderV1, version) == 4, "RinManagementTtsProviderV1.version ABI drift");
+_Static_assert(offsetof(RinManagementTtsProviderV1, flags) == 6, "RinManagementTtsProviderV1.flags ABI drift");
+_Static_assert(offsetof(RinManagementTtsProviderV1, namespace_generation) == 8, "RinManagementTtsProviderV1.namespace_generation ABI drift");
+_Static_assert(offsetof(RinManagementTtsProviderV1, package_name) == 16, "RinManagementTtsProviderV1.package_name ABI drift");
+_Static_assert(offsetof(RinManagementTtsProviderV1, package_version) == 80, "RinManagementTtsProviderV1.package_version ABI drift");
+_Static_assert(offsetof(RinManagementTtsProviderV1, display_name) == 112, "RinManagementTtsProviderV1.display_name ABI drift");
+_Static_assert(offsetof(RinManagementTtsProviderV1, service_path) == 176, "RinManagementTtsProviderV1.service_path ABI drift");
+_Static_assert(offsetof(RinManagementTtsProviderV1, publisher_key_id) == 368, "RinManagementTtsProviderV1.publisher_key_id ABI drift");
+_Static_assert(offsetof(RinManagementTtsProviderV1, reserved) == 400, "RinManagementTtsProviderV1.reserved ABI drift");
 _Static_assert(sizeof(RinManagementPackageStorageInfoV1) == 88, "RinManagementPackageStorageInfoV1 ABI drift");
 _Static_assert(offsetof(RinManagementPackageStorageInfoV1, struct_size) == 0, "RinManagementPackageStorageInfoV1.struct_size ABI drift");
 _Static_assert(offsetof(RinManagementPackageStorageInfoV1, version) == 4, "RinManagementPackageStorageInfoV1.version ABI drift");
