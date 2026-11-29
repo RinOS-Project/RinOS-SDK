@@ -12,7 +12,10 @@ extern "C" {
 
 #define RIN_TTS_WIRE_MAGIC UINT32_C(0x31535454) /* "TTS1", little-endian */
 #define RIN_TTS_WIRE_VERSION_MAJOR 1u
+/* The fixed header remains at envelope version 1.0. The hello range
+ * negotiates additive 1.1 messages such as resumable source offsets. */
 #define RIN_TTS_WIRE_VERSION_MINOR 0u
+#define RIN_TTS_WIRE_NEGOTIATED_MINOR 1u
 #define RIN_TTS_WIRE_MAX_MESSAGE_BYTES 8192u
 #define RIN_TTS_WIRE_MAX_TEXT_BYTES (4u * 1024u * 1024u)
 #define RIN_TTS_WIRE_TEXT_CHUNK_BYTES 1024u
@@ -26,7 +29,8 @@ extern "C" {
 #define RIN_TTS_FEATURE_CANCEL UINT32_C(0x00000002)
 #define RIN_TTS_FEATURE_RATE_VOLUME UINT32_C(0x00000004)
 #define RIN_TTS_FEATURE_VOICE_SELECTION UINT32_C(0x00000008)
-#define RIN_TTS_FEATURE_KNOWN_MASK UINT32_C(0x0000000f)
+#define RIN_TTS_FEATURE_TEXT_OFFSETS UINT32_C(0x00000010)
+#define RIN_TTS_FEATURE_KNOWN_MASK UINT32_C(0x0000001f)
 
 #define RIN_TTS_SAMPLE_FORMAT_S16LE 1u
 #define RIN_TTS_CHANNELS_MONO 1u
@@ -40,7 +44,9 @@ enum RinTtsWireMessageTypeV1 {
     RIN_TTS_WIRE_PCM_V1 = 6,
     RIN_TTS_WIRE_DONE_V1 = 7,
     RIN_TTS_WIRE_CANCEL_V1 = 8,
-    RIN_TTS_WIRE_ERROR_V1 = 9
+    RIN_TTS_WIRE_ERROR_V1 = 9,
+    RIN_TTS_WIRE_SPEAK_RESUME_V1 = 10,
+    RIN_TTS_WIRE_PCM_TEXT_OFFSET_V1 = 11
 };
 
 enum RinTtsProviderStatusV1 {
@@ -58,7 +64,13 @@ enum RinTtsProviderStatusV1 {
  * kernel-owned service, application, and session identities. Text arrives in
  * ordered UTF-8 chunks after SPEAK and ends with SPEAK_END. The provider then
  * returns bounded PCM frames and one DONE or ERROR. Closing the connection
- * cancels the active synthesis request. */
+ * cancels the active synthesis request. Protocol 1.1 providers may negotiate
+ * TEXT_OFFSETS, accept SPEAK_RESUME_V1, and return PCM_TEXT_OFFSET_V1. Each
+ * PCM text offset is the largest complete source prefix represented at that
+ * packet boundary; a client commits it only after the corresponding PCM
+ * frames have actually played. Providers keep offsets monotonic and on UTF-8
+ * boundaries, and receive the full original text on resumed requests so they
+ * can retain linguistic context. */
 typedef struct RinTtsWireHeaderV1 {
     uint32_t magic;
     uint16_t version_major;
@@ -94,6 +106,20 @@ typedef struct RinTtsSpeakV1 {
     uint32_t reserved[3];
 } RinTtsSpeakV1;
 
+/* Additive 1.1 request. The provider receives the complete original text so
+ * it can retain linguistic context, but starts emitting audio at this UTF-8
+ * byte boundary. */
+typedef struct RinTtsSpeakResumeV1 {
+    RinTtsWireHeaderV1 header;
+    uint32_t voice_id;
+    uint32_t language;
+    uint32_t rate_percent;
+    uint32_t volume_percent;
+    uint32_t text_bytes;
+    uint32_t resume_text_offset;
+    uint32_t reserved[2];
+} RinTtsSpeakResumeV1;
+
 typedef struct RinTtsTextChunkV1 {
     RinTtsWireHeaderV1 header;
     uint32_t offset;
@@ -110,6 +136,21 @@ typedef struct RinTtsPcmV1 {
     uint32_t reserved;
     uint8_t samples[RIN_TTS_WIRE_MAX_PCM_FRAMES * sizeof(int16_t)];
 } RinTtsPcmV1;
+
+/* Additive 1.1 PCM frame. text_offset is a source UTF-8 byte offset at a
+ * provider-declared safe linguistic boundary. It becomes committed only
+ * after every PCM frame in this message has played. Repeated offsets are
+ * allowed when a chunk ends inside the current word or phrase. */
+typedef struct RinTtsPcmTextOffsetV1 {
+    RinTtsWireHeaderV1 header;
+    uint32_t sample_rate;
+    uint16_t channels;
+    uint16_t sample_format;
+    uint32_t frame_count;
+    uint32_t text_offset;
+    uint32_t reserved;
+    uint8_t samples[RIN_TTS_WIRE_MAX_PCM_FRAMES * sizeof(int16_t)];
+} RinTtsPcmTextOffsetV1;
 
 typedef struct RinTtsDoneV1 {
     RinTtsWireHeaderV1 header;
@@ -169,12 +210,21 @@ static inline int rin_tts_wire_utf8_v1(const uint8_t* text, uint32_t bytes) {
     return 1;
 }
 
+static inline int rin_tts_wire_utf8_boundary_v1(const uint8_t* text,
+                                                 uint32_t bytes,
+                                                 uint32_t offset) {
+    return offset <= bytes &&
+           (offset == 0u || offset == bytes ||
+            (text != NULL && (text[offset] & 0xc0u) != 0x80u));
+}
+
 static inline uint32_t rin_tts_wire_fixed_size_v1(uint32_t type) {
     switch (type) {
     case RIN_TTS_WIRE_HELLO_V1:
     case RIN_TTS_WIRE_HELLO_ACK_V1:
         return (uint32_t)sizeof(RinTtsProviderHelloV1);
     case RIN_TTS_WIRE_SPEAK_V1:
+    case RIN_TTS_WIRE_SPEAK_RESUME_V1:
         return (uint32_t)sizeof(RinTtsSpeakV1);
     case RIN_TTS_WIRE_SPEAK_END_V1:
     case RIN_TTS_WIRE_CANCEL_V1:
@@ -245,6 +295,17 @@ static inline int rin_tts_wire_payload_v1(const void* message,
             speak->reserved[0] == 0u && speak->reserved[1] == 0u &&
             speak->reserved[2] == 0u;
     }
+    case RIN_TTS_WIRE_SPEAK_RESUME_V1: {
+        const RinTtsSpeakResumeV1* speak =
+            (const RinTtsSpeakResumeV1*)message;
+        return rin_tts_wire_header_v1(header, bytes, header->message_type) &&
+            speak->voice_id <= 255u && speak->language <= 2u &&
+            speak->rate_percent >= 50u && speak->rate_percent <= 200u &&
+            speak->volume_percent <= 100u && speak->text_bytes != 0u &&
+            speak->text_bytes <= RIN_TTS_WIRE_MAX_TEXT_BYTES &&
+            speak->resume_text_offset <= speak->text_bytes &&
+            speak->reserved[0] == 0u && speak->reserved[1] == 0u;
+    }
     case RIN_TTS_WIRE_TEXT_CHUNK_V1: {
         const RinTtsTextChunkV1* chunk = (const RinTtsTextChunkV1*)message;
         return bytes >= offsetof(RinTtsTextChunkV1, text) + 1u &&
@@ -273,6 +334,22 @@ static inline int rin_tts_wire_payload_v1(const void* message,
                          pcm->frame_count * sizeof(int16_t) &&
             pcm->reserved == 0u;
     }
+    case RIN_TTS_WIRE_PCM_TEXT_OFFSET_V1: {
+        const RinTtsPcmTextOffsetV1* pcm =
+            (const RinTtsPcmTextOffsetV1*)message;
+        return bytes >= offsetof(RinTtsPcmTextOffsetV1, samples) +
+                             sizeof(int16_t) &&
+            bytes <= sizeof(RinTtsPcmTextOffsetV1) &&
+            rin_tts_wire_header_v1(header, bytes, header->message_type) &&
+            pcm->sample_rate == RIN_TTS_WIRE_SAMPLE_RATE &&
+            pcm->channels == RIN_TTS_CHANNELS_MONO &&
+            pcm->sample_format == RIN_TTS_SAMPLE_FORMAT_S16LE &&
+            pcm->frame_count != 0u &&
+            pcm->frame_count <= RIN_TTS_WIRE_MAX_PCM_FRAMES &&
+            bytes == offsetof(RinTtsPcmTextOffsetV1, samples) +
+                         pcm->frame_count * sizeof(int16_t) &&
+            pcm->reserved == 0u;
+    }
     case RIN_TTS_WIRE_DONE_V1: {
         const RinTtsDoneV1* done = (const RinTtsDoneV1*)message;
         return rin_tts_wire_header_v1(header, bytes, header->message_type) &&
@@ -295,20 +372,28 @@ static_assert(sizeof(RinTtsWireHeaderV1) == 40u,
 static_assert(sizeof(RinTtsProviderHelloV1) == 80u,
               "TTS hello ABI drift");
 static_assert(sizeof(RinTtsSpeakV1) == 72u, "TTS speak ABI drift");
+static_assert(sizeof(RinTtsSpeakResumeV1) == 72u,
+              "TTS resumable speak ABI drift");
 static_assert(offsetof(RinTtsTextChunkV1, text) == 48u,
               "TTS text ABI drift");
 static_assert(offsetof(RinTtsPcmV1, samples) == 56u,
               "TTS PCM ABI drift");
+static_assert(offsetof(RinTtsPcmTextOffsetV1, samples) == 60u,
+              "TTS offset PCM ABI drift");
 #elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 _Static_assert(sizeof(RinTtsWireHeaderV1) == 40u,
                "TTS wire header ABI drift");
 _Static_assert(sizeof(RinTtsProviderHelloV1) == 80u,
                "TTS hello ABI drift");
 _Static_assert(sizeof(RinTtsSpeakV1) == 72u, "TTS speak ABI drift");
+_Static_assert(sizeof(RinTtsSpeakResumeV1) == 72u,
+               "TTS resumable speak ABI drift");
 _Static_assert(offsetof(RinTtsTextChunkV1, text) == 48u,
                "TTS text ABI drift");
 _Static_assert(offsetof(RinTtsPcmV1, samples) == 56u,
                "TTS PCM ABI drift");
+_Static_assert(offsetof(RinTtsPcmTextOffsetV1, samples) == 60u,
+               "TTS offset PCM ABI drift");
 #endif
 
 #ifdef __cplusplus
