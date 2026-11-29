@@ -674,6 +674,45 @@ long int syscall(long int syscall_number __attribute__((unused)), ...)
 }
 #endif
 
+void rin_log(const char* message);
+
+static char* rincrt_append_hex(char* output, uintptr_t value)
+{
+    static const char digits[] = "0123456789abcdef";
+    size_t index;
+    for (index = 0u; index < sizeof(value) * 2u; ++index) {
+        size_t shift = (sizeof(value) * 2u - index - 1u) * 4u;
+        output[index] = digits[(value >> shift) & 0x0fu];
+    }
+    return output + sizeof(value) * 2u;
+}
+
+static void rincrt_log_allocator_map_failure(size_t size, intptr_t result)
+{
+    static const char prefix[] =
+        "[RINCRT_ALLOCATOR] mmap failed size=0x";
+    static const char result_label[] = " result=0x";
+    static const char errno_label[] = " errno=0x";
+    char message[sizeof(prefix) + sizeof(uintptr_t) * 2u +
+                 sizeof(result_label) + sizeof(uintptr_t) * 2u +
+                 sizeof(errno_label) + sizeof(uintptr_t) * 2u + 2u];
+    char* cursor = message;
+    size_t index;
+
+    for (index = 0u; index < sizeof(prefix) - 1u; ++index)
+        *cursor++ = prefix[index];
+    cursor = rincrt_append_hex(cursor, (uintptr_t)size);
+    for (index = 0u; index < sizeof(result_label) - 1u; ++index)
+        *cursor++ = result_label[index];
+    cursor = rincrt_append_hex(cursor, (uintptr_t)result);
+    for (index = 0u; index < sizeof(errno_label) - 1u; ++index)
+        *cursor++ = errno_label[index];
+    cursor = rincrt_append_hex(cursor, (uintptr_t)(unsigned int)g_rincrt_errno);
+    *cursor++ = '\n';
+    *cursor = '\0';
+    rin_log(message);
+}
+
 static int rincrt_status_result(intptr_t result);
 
 void rin_user_allocator_corruption(void)
@@ -700,6 +739,7 @@ void* rin_user_allocator_backend_map(size_t size)
     if (result < 0) {
         if (result >= -4095) g_rincrt_errno = (int)-result;
         else g_rincrt_errno = RINCRT_EIO;
+        rincrt_log_allocator_map_failure(size, result);
         return (void*)0;
     }
     return (void*)(uintptr_t)result;
@@ -1043,8 +1083,11 @@ static int rincrt_unwrap_aligned_pointer(void* pointer, void** raw_out)
 
 void* malloc(size_t size)
 {
+    void* result;
     if (size == 0u) return (void*)0;
-    return rin_user_allocator_malloc(size);
+    result = rin_user_allocator_malloc(size);
+    if (!result) g_rincrt_errno = RINCRT_ENOMEM;
+    return result;
 }
 
 void free(void* pointer)
@@ -1061,7 +1104,7 @@ void* calloc(size_t count, size_t size)
     unsigned char* bytes;
     if (count == 0u || size == 0u) return (void*)0;
     if (count > (size_t)-1 / size) {
-        g_rincrt_errno = RINCRT_ERANGE;
+        g_rincrt_errno = RINCRT_ENOMEM;
         return (void*)0;
     }
     total = count * size;
@@ -1080,8 +1123,12 @@ void* realloc(void* pointer, size_t size)
     unsigned char* replacement;
     const unsigned char* source;
     if (!pointer) return malloc(size);
-    if (!rincrt_unwrap_aligned_pointer(pointer, &raw))
-        return rin_user_allocator_realloc(pointer, size);
+    if (!rincrt_unwrap_aligned_pointer(pointer, &raw)) {
+        replacement = (unsigned char*)rin_user_allocator_realloc(
+            pointer, size);
+        if (!replacement) g_rincrt_errno = RINCRT_ENOMEM;
+        return replacement;
+    }
     if (size == 0u) {
         rin_user_allocator_free(raw);
         return (void*)0;
@@ -1090,7 +1137,10 @@ void* realloc(void* pointer, size_t size)
     offset = (size_t)((unsigned char*)pointer - (unsigned char*)raw);
     copy_size = offset < raw_capacity ? raw_capacity - offset : 0u;
     replacement = (unsigned char*)rin_user_allocator_malloc(size);
-    if (!replacement) return (void*)0;
+    if (!replacement) {
+        g_rincrt_errno = RINCRT_ENOMEM;
+        return (void*)0;
+    }
     if (copy_size > size) copy_size = size;
     source = (const unsigned char*)pointer;
     for (size_t index = 0u; index < copy_size; ++index)
