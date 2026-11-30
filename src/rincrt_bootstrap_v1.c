@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stdarg.h>
 #include <limits.h>
+#include <stdbool.h>
 
 #include <rin/syscall_abi.h>
 
@@ -217,6 +218,7 @@ typedef void (*RinCrtCppExceptionCleanup)(void* object);
 typedef struct RinCrtCppExceptionCleanupRecord {
     RinCrtCppExceptionCleanup callback;
     void* object;
+    volatile unsigned char* coroutine_cleanup_active;
     struct RinCrtCppExceptionCleanupRecord* previous;
 } RinCrtCppExceptionCleanupRecord;
 
@@ -317,6 +319,8 @@ static _Thread_local uintptr_t rincrt_cpp_exception_current_value;
 static _Thread_local uintptr_t rincrt_cpp_exception_current_type;
 static _Thread_local RinCrtCppExceptionCleanup
     rincrt_cpp_exception_current_cleanup;
+static _Thread_local unsigned int rincrt_cpp_exception_unwind_depth;
+static _Thread_local unsigned int rincrt_cpp_exception_terminate_depth;
 
 static __attribute__((noreturn, no_stack_protector))
 void rincrt_cpp_exception_cleanup_fatal(void)
@@ -344,8 +348,11 @@ static void rincrt_cpp_exception_unwind_cleanups_impl(
         RinCrtCppExceptionCleanupRecord* previous = record->previous;
         RinCrtCppExceptionCleanup callback = record->callback;
         void* object = record->object;
+        volatile unsigned char* coroutine_cleanup_active =
+            record->coroutine_cleanup_active;
         frame->cleanup_top = previous;
         rin_user_allocator_free(record);
+        if (coroutine_cleanup_active) *coroutine_cleanup_active = 0u;
         if (terminate_on_callback_exception) {
             rincrt_cpp_exception_invoke_cleanup(callback, object);
         } else {
@@ -370,6 +377,25 @@ void rin_cpp_exception_register_cleanup(
     if (!record) rincrt_cpp_exception_cleanup_fatal();
     record->callback = callback;
     record->object = object;
+    record->coroutine_cleanup_active = (void*)0;
+    record->previous = frame->cleanup_top;
+    frame->cleanup_top = record;
+}
+
+static void rincrt_cpp_exception_register_coroutine_cleanup(
+    RinCrtCppExceptionFrame* frame, RinCrtCppExceptionCleanup callback,
+    void* object, volatile unsigned char* active)
+{
+    RinCrtCppExceptionCleanupRecord* record;
+    if (!frame || !callback || !object || !active) {
+        rincrt_cpp_exception_cleanup_fatal();
+    }
+    record = (RinCrtCppExceptionCleanupRecord*)
+        rin_user_allocator_malloc(sizeof(*record));
+    if (!record) rincrt_cpp_exception_cleanup_fatal();
+    record->callback = callback;
+    record->object = object;
+    record->coroutine_cleanup_active = active;
     record->previous = frame->cleanup_top;
     frame->cleanup_top = record;
 }
@@ -422,6 +448,41 @@ void rin_cpp_exception_unregister_current_cleanup(
     }
 }
 
+void rin_cpp_exception_register_current_coroutine_cleanup(
+    RinCrtCppExceptionCleanup callback, void* object,
+    volatile unsigned char* active)
+{
+    RinCrtCppExceptionFrame* frame = rincrt_cpp_exception_top;
+    if (!frame) rincrt_cpp_exception_cleanup_fatal();
+    rincrt_cpp_exception_register_coroutine_cleanup(
+        frame, callback, object, active);
+}
+
+void rin_cpp_exception_unregister_current_coroutine_cleanup(
+    RinCrtCppExceptionCleanup callback, void* object,
+    volatile unsigned char* active)
+{
+    RinCrtCppExceptionFrame* frame;
+    if (!callback || !object || !active) {
+        rincrt_cpp_exception_cleanup_fatal();
+    }
+    for (frame = rincrt_cpp_exception_top; frame; frame = frame->previous) {
+        RinCrtCppExceptionCleanupRecord* record;
+        RinCrtCppExceptionCleanupRecord* previous = (void*)0;
+        for (record = frame->cleanup_top; record; record = record->previous) {
+            if (record->callback == callback && record->object == object &&
+                record->coroutine_cleanup_active == active) {
+                if (previous) previous->previous = record->previous;
+                else frame->cleanup_top = record->previous;
+                rin_user_allocator_free(record);
+                return;
+            }
+            previous = record;
+        }
+    }
+    rincrt_cpp_exception_cleanup_fatal();
+}
+
 void rin_cpp_exception_install(RinCrtCppExceptionFrame* frame)
 {
     if (!frame) {
@@ -442,11 +503,77 @@ void rin_cpp_exception_leave(RinCrtCppExceptionFrame* frame)
     }
 }
 
+void rin_cpp_exception_discard(RinCrtCppExceptionFrame* frame)
+{
+    RinCrtCppExceptionCleanupRecord* record;
+    if (!frame) {
+        rincrt_cpp_exception_cleanup_fatal();
+    }
+    if (rincrt_cpp_exception_top != frame && frame->cleanup_top) {
+        rincrt_cpp_exception_cleanup_fatal();
+    }
+    /* A suspended coroutine keeps its locals alive in the heap frame. Drop
+     * this resume's exception registrations without running those destructors. */
+    while ((record = frame->cleanup_top) != (void*)0) {
+        frame->cleanup_top = record->previous;
+        rin_user_allocator_free(record);
+    }
+    if (rincrt_cpp_exception_top == frame) {
+        rincrt_cpp_exception_top = frame->previous;
+    }
+}
+
+void rin_cpp_exception_begin_unwind(void)
+{
+    if (rincrt_cpp_exception_unwind_depth == UINT_MAX) {
+        rincrt_cpp_exception_cleanup_fatal();
+    }
+    ++rincrt_cpp_exception_unwind_depth;
+}
+
+void rin_cpp_exception_end_unwind(void)
+{
+    if (rincrt_cpp_exception_unwind_depth == 0u) {
+        rincrt_cpp_exception_cleanup_fatal();
+    }
+    --rincrt_cpp_exception_unwind_depth;
+}
+
+void rin_cpp_exception_terminate_scope_begin(void)
+{
+    if (rincrt_cpp_exception_terminate_depth == UINT_MAX) {
+        rincrt_cpp_exception_cleanup_fatal();
+    }
+    ++rincrt_cpp_exception_terminate_depth;
+}
+
+void rin_cpp_exception_terminate_scope_end(void)
+{
+    if (rincrt_cpp_exception_terminate_depth == 0u) {
+        rincrt_cpp_exception_cleanup_fatal();
+    }
+    --rincrt_cpp_exception_terminate_depth;
+}
+
+RinCrtCppExceptionCleanup rin_cpp_exception_frame_cleanup(
+    RinCrtCppExceptionFrame* frame)
+{
+    if (!frame || frame->value != rincrt_cpp_exception_current_value ||
+        frame->type != rincrt_cpp_exception_current_type) {
+        return (RinCrtCppExceptionCleanup)0;
+    }
+    return rincrt_cpp_exception_current_cleanup;
+}
+
 __attribute__((noreturn, no_stack_protector))
 static void rincrt_cpp_exception_throw_owned(
     uintptr_t value, uintptr_t type, RinCrtCppExceptionCleanup cleanup)
 {
     RinCrtCppExceptionFrame* frame = rincrt_cpp_exception_top;
+    if (rincrt_cpp_exception_unwind_depth != 0u ||
+        rincrt_cpp_exception_terminate_depth != 0u) {
+        rincrt_cpp_exception_cleanup_fatal();
+    }
     if (!frame) {
         _exit(1);
     }
@@ -522,6 +649,25 @@ void rin_cpp_exception_release_frame(RinCrtCppExceptionFrame* frame)
     rin_user_allocator_free((void*)frame->value);
     frame->value = 0u;
     frame->type = 0u;
+}
+
+void rin_cpp_exception_release_frame_with_cleanup(
+    RinCrtCppExceptionFrame* frame,
+    RinCrtCppExceptionCleanup cleanup)
+{
+    bool is_current_exception;
+    if (!frame) return;
+    is_current_exception =
+        frame->value == rincrt_cpp_exception_current_value &&
+        frame->type == rincrt_cpp_exception_current_type;
+    if (is_current_exception &&
+        cleanup != rincrt_cpp_exception_current_cleanup) {
+        rincrt_cpp_exception_cleanup_fatal();
+    }
+    if (!is_current_exception && cleanup) {
+        rincrt_cpp_exception_cleanup_fatal();
+    }
+    rin_cpp_exception_release_frame(frame);
 }
 
 __attribute__((noreturn, no_stack_protector))
@@ -1271,8 +1417,14 @@ int atexit(void (*function)(void))
 
 void _exit(int status)
 {
+#if defined(RINCRT_HOST_TEST)
+    extern void rincrt_test_process_exit(int status)
+        __attribute__((noreturn));
+    rincrt_test_process_exit(status);
+#else
     (void)rincrt_raw_syscall1(RIN_SYS_EXIT, (uintptr_t)(intptr_t)status);
     for (;;) {}
+#endif
 }
 
 void exit(int status)
