@@ -486,6 +486,7 @@
 #define SYS_MLOCK2                      RIN_SYS_MLOCK2
 #define SYS_SYNC_FILE_RANGE             RIN_SYS_SYNC_FILE_RANGE
 #define SYS_FDATASYNC                   RIN_SYS_FILE_DATA_SYNC
+#define SYS_VM_CALL                     RIN_SYS_VM_CALL
 
 #define SYS_CPU_TIME_ABI_VERSION        RIN_CPU_TIME_ABI_VERSION
 #define SYS_AUDIO_CTL_START             RIN_AUDIO_CTL_START
