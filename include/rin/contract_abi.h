@@ -2016,7 +2016,7 @@ typedef struct RinVmGuestStateV1 {
     uint64_t last_interrupt_to_ip;
 } RinVmGuestStateV1;
 
-/* Normalized VM exit record returned to the user-space VMM. */
+/* Normalized VM exit record returned to the user-space VMM; I/O qualification fields are backend-independent. */
 typedef struct RinVmExitV1 {
     uint32_t reason;
     uint32_t architecture_reason;
@@ -2031,6 +2031,11 @@ typedef struct RinVmExitV1 {
     uint32_t interrupted_event_info;
     uint32_t interrupted_event_error_code;
     uint32_t reserved0;
+    uint32_t io_port;
+    uint8_t io_width;
+    uint8_t io_direction;
+    uint8_t io_string;
+    uint8_t io_repeat;
 } RinVmExitV1;
 
 /* Versioned VM capability request copied from a caller. */
@@ -2104,6 +2109,23 @@ typedef struct RinVmVmmBootConfigV1 {
     uint64_t stack_address;
     RinVmGuestStateV1 initial_state;
 } RinVmVmmBootConfigV1;
+
+/* Guest physical layout produced by the bounded Linux bzImage boot loader. */
+typedef struct RinVmLinuxBootInfoV1 {
+    uint32_t struct_size;
+    uint16_t version;
+    uint16_t flags;
+    uint32_t guest_mode;
+    uint32_t e820_entries;
+    uint64_t kernel_address;
+    uint64_t kernel_size;
+    uint64_t kernel_init_size;
+    uint64_t initrd_address;
+    uint64_t initrd_size;
+    uint64_t boot_params_address;
+    uint64_t command_line_address;
+    uint64_t entry_address;
+} RinVmLinuxBootInfoV1;
 
 #if defined(__cplusplus)
 static_assert(sizeof(RinDlAddrRllRecordV1) == 240, "RinDlAddrRllRecordV1 ABI drift");
@@ -3264,7 +3286,7 @@ static_assert(offsetof(RinVmGuestStateV1, last_branch_from_ip) == 464, "RinVmGue
 static_assert(offsetof(RinVmGuestStateV1, last_branch_to_ip) == 472, "RinVmGuestStateV1.last_branch_to_ip ABI drift");
 static_assert(offsetof(RinVmGuestStateV1, last_interrupt_from_ip) == 480, "RinVmGuestStateV1.last_interrupt_from_ip ABI drift");
 static_assert(offsetof(RinVmGuestStateV1, last_interrupt_to_ip) == 488, "RinVmGuestStateV1.last_interrupt_to_ip ABI drift");
-static_assert(sizeof(RinVmExitV1) == 72, "RinVmExitV1 ABI drift");
+static_assert(sizeof(RinVmExitV1) == 80, "RinVmExitV1 ABI drift");
 static_assert(offsetof(RinVmExitV1, reason) == 0, "RinVmExitV1.reason ABI drift");
 static_assert(offsetof(RinVmExitV1, architecture_reason) == 4, "RinVmExitV1.architecture_reason ABI drift");
 static_assert(offsetof(RinVmExitV1, qualification) == 8, "RinVmExitV1.qualification ABI drift");
@@ -3278,6 +3300,11 @@ static_assert(offsetof(RinVmExitV1, interruption_error_code) == 56, "RinVmExitV1
 static_assert(offsetof(RinVmExitV1, interrupted_event_info) == 60, "RinVmExitV1.interrupted_event_info ABI drift");
 static_assert(offsetof(RinVmExitV1, interrupted_event_error_code) == 64, "RinVmExitV1.interrupted_event_error_code ABI drift");
 static_assert(offsetof(RinVmExitV1, reserved0) == 68, "RinVmExitV1.reserved0 ABI drift");
+static_assert(offsetof(RinVmExitV1, io_port) == 72, "RinVmExitV1.io_port ABI drift");
+static_assert(offsetof(RinVmExitV1, io_width) == 76, "RinVmExitV1.io_width ABI drift");
+static_assert(offsetof(RinVmExitV1, io_direction) == 77, "RinVmExitV1.io_direction ABI drift");
+static_assert(offsetof(RinVmExitV1, io_string) == 78, "RinVmExitV1.io_string ABI drift");
+static_assert(offsetof(RinVmExitV1, io_repeat) == 79, "RinVmExitV1.io_repeat ABI drift");
 static_assert(sizeof(RinVmAbiRequestV1) == 632, "RinVmAbiRequestV1 ABI drift");
 static_assert(offsetof(RinVmAbiRequestV1, struct_size) == 0, "RinVmAbiRequestV1.struct_size ABI drift");
 static_assert(offsetof(RinVmAbiRequestV1, version) == 4, "RinVmAbiRequestV1.version ABI drift");
@@ -3300,7 +3327,7 @@ static_assert(offsetof(RinVmAbiRequestV1, interrupt_vector) == 96, "RinVmAbiRequ
 static_assert(offsetof(RinVmAbiRequestV1, reserved1) == 100, "RinVmAbiRequestV1.reserved1 ABI drift");
 static_assert(offsetof(RinVmAbiRequestV1, guest) == 104, "RinVmAbiRequestV1.guest ABI drift");
 static_assert(offsetof(RinVmAbiRequestV1, reserved) == 600, "RinVmAbiRequestV1.reserved ABI drift");
-static_assert(sizeof(RinVmAbiResponseV1) == 680, "RinVmAbiResponseV1 ABI drift");
+static_assert(sizeof(RinVmAbiResponseV1) == 688, "RinVmAbiResponseV1 ABI drift");
 static_assert(offsetof(RinVmAbiResponseV1, struct_size) == 0, "RinVmAbiResponseV1.struct_size ABI drift");
 static_assert(offsetof(RinVmAbiResponseV1, version) == 4, "RinVmAbiResponseV1.version ABI drift");
 static_assert(offsetof(RinVmAbiResponseV1, reserved0) == 6, "RinVmAbiResponseV1.reserved0 ABI drift");
@@ -3317,8 +3344,8 @@ static_assert(offsetof(RinVmAbiResponseV1, device_kind) == 64, "RinVmAbiResponse
 static_assert(offsetof(RinVmAbiResponseV1, reserved1) == 68, "RinVmAbiResponseV1.reserved1 ABI drift");
 static_assert(offsetof(RinVmAbiResponseV1, device_id) == 72, "RinVmAbiResponseV1.device_id ABI drift");
 static_assert(offsetof(RinVmAbiResponseV1, exit) == 80, "RinVmAbiResponseV1.exit ABI drift");
-static_assert(offsetof(RinVmAbiResponseV1, guest) == 152, "RinVmAbiResponseV1.guest ABI drift");
-static_assert(offsetof(RinVmAbiResponseV1, reserved) == 648, "RinVmAbiResponseV1.reserved ABI drift");
+static_assert(offsetof(RinVmAbiResponseV1, guest) == 160, "RinVmAbiResponseV1.guest ABI drift");
+static_assert(offsetof(RinVmAbiResponseV1, reserved) == 656, "RinVmAbiResponseV1.reserved ABI drift");
 static_assert(sizeof(RinVmDeviceRegistrationV1) == 56, "RinVmDeviceRegistrationV1 ABI drift");
 static_assert(offsetof(RinVmDeviceRegistrationV1, struct_size) == 0, "RinVmDeviceRegistrationV1.struct_size ABI drift");
 static_assert(offsetof(RinVmDeviceRegistrationV1, version) == 4, "RinVmDeviceRegistrationV1.version ABI drift");
@@ -3338,6 +3365,20 @@ static_assert(offsetof(RinVmVmmBootConfigV1, reserved1) == 12, "RinVmVmmBootConf
 static_assert(offsetof(RinVmVmmBootConfigV1, entry_address) == 16, "RinVmVmmBootConfigV1.entry_address ABI drift");
 static_assert(offsetof(RinVmVmmBootConfigV1, stack_address) == 24, "RinVmVmmBootConfigV1.stack_address ABI drift");
 static_assert(offsetof(RinVmVmmBootConfigV1, initial_state) == 32, "RinVmVmmBootConfigV1.initial_state ABI drift");
+static_assert(sizeof(RinVmLinuxBootInfoV1) == 80, "RinVmLinuxBootInfoV1 ABI drift");
+static_assert(offsetof(RinVmLinuxBootInfoV1, struct_size) == 0, "RinVmLinuxBootInfoV1.struct_size ABI drift");
+static_assert(offsetof(RinVmLinuxBootInfoV1, version) == 4, "RinVmLinuxBootInfoV1.version ABI drift");
+static_assert(offsetof(RinVmLinuxBootInfoV1, flags) == 6, "RinVmLinuxBootInfoV1.flags ABI drift");
+static_assert(offsetof(RinVmLinuxBootInfoV1, guest_mode) == 8, "RinVmLinuxBootInfoV1.guest_mode ABI drift");
+static_assert(offsetof(RinVmLinuxBootInfoV1, e820_entries) == 12, "RinVmLinuxBootInfoV1.e820_entries ABI drift");
+static_assert(offsetof(RinVmLinuxBootInfoV1, kernel_address) == 16, "RinVmLinuxBootInfoV1.kernel_address ABI drift");
+static_assert(offsetof(RinVmLinuxBootInfoV1, kernel_size) == 24, "RinVmLinuxBootInfoV1.kernel_size ABI drift");
+static_assert(offsetof(RinVmLinuxBootInfoV1, kernel_init_size) == 32, "RinVmLinuxBootInfoV1.kernel_init_size ABI drift");
+static_assert(offsetof(RinVmLinuxBootInfoV1, initrd_address) == 40, "RinVmLinuxBootInfoV1.initrd_address ABI drift");
+static_assert(offsetof(RinVmLinuxBootInfoV1, initrd_size) == 48, "RinVmLinuxBootInfoV1.initrd_size ABI drift");
+static_assert(offsetof(RinVmLinuxBootInfoV1, boot_params_address) == 56, "RinVmLinuxBootInfoV1.boot_params_address ABI drift");
+static_assert(offsetof(RinVmLinuxBootInfoV1, command_line_address) == 64, "RinVmLinuxBootInfoV1.command_line_address ABI drift");
+static_assert(offsetof(RinVmLinuxBootInfoV1, entry_address) == 72, "RinVmLinuxBootInfoV1.entry_address ABI drift");
 #elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 _Static_assert(sizeof(RinDlAddrRllRecordV1) == 240, "RinDlAddrRllRecordV1 ABI drift");
 _Static_assert(offsetof(RinDlAddrRllRecordV1, abi_version) == 0, "RinDlAddrRllRecordV1.abi_version ABI drift");
@@ -4497,7 +4538,7 @@ _Static_assert(offsetof(RinVmGuestStateV1, last_branch_from_ip) == 464, "RinVmGu
 _Static_assert(offsetof(RinVmGuestStateV1, last_branch_to_ip) == 472, "RinVmGuestStateV1.last_branch_to_ip ABI drift");
 _Static_assert(offsetof(RinVmGuestStateV1, last_interrupt_from_ip) == 480, "RinVmGuestStateV1.last_interrupt_from_ip ABI drift");
 _Static_assert(offsetof(RinVmGuestStateV1, last_interrupt_to_ip) == 488, "RinVmGuestStateV1.last_interrupt_to_ip ABI drift");
-_Static_assert(sizeof(RinVmExitV1) == 72, "RinVmExitV1 ABI drift");
+_Static_assert(sizeof(RinVmExitV1) == 80, "RinVmExitV1 ABI drift");
 _Static_assert(offsetof(RinVmExitV1, reason) == 0, "RinVmExitV1.reason ABI drift");
 _Static_assert(offsetof(RinVmExitV1, architecture_reason) == 4, "RinVmExitV1.architecture_reason ABI drift");
 _Static_assert(offsetof(RinVmExitV1, qualification) == 8, "RinVmExitV1.qualification ABI drift");
@@ -4511,6 +4552,11 @@ _Static_assert(offsetof(RinVmExitV1, interruption_error_code) == 56, "RinVmExitV
 _Static_assert(offsetof(RinVmExitV1, interrupted_event_info) == 60, "RinVmExitV1.interrupted_event_info ABI drift");
 _Static_assert(offsetof(RinVmExitV1, interrupted_event_error_code) == 64, "RinVmExitV1.interrupted_event_error_code ABI drift");
 _Static_assert(offsetof(RinVmExitV1, reserved0) == 68, "RinVmExitV1.reserved0 ABI drift");
+_Static_assert(offsetof(RinVmExitV1, io_port) == 72, "RinVmExitV1.io_port ABI drift");
+_Static_assert(offsetof(RinVmExitV1, io_width) == 76, "RinVmExitV1.io_width ABI drift");
+_Static_assert(offsetof(RinVmExitV1, io_direction) == 77, "RinVmExitV1.io_direction ABI drift");
+_Static_assert(offsetof(RinVmExitV1, io_string) == 78, "RinVmExitV1.io_string ABI drift");
+_Static_assert(offsetof(RinVmExitV1, io_repeat) == 79, "RinVmExitV1.io_repeat ABI drift");
 _Static_assert(sizeof(RinVmAbiRequestV1) == 632, "RinVmAbiRequestV1 ABI drift");
 _Static_assert(offsetof(RinVmAbiRequestV1, struct_size) == 0, "RinVmAbiRequestV1.struct_size ABI drift");
 _Static_assert(offsetof(RinVmAbiRequestV1, version) == 4, "RinVmAbiRequestV1.version ABI drift");
@@ -4533,7 +4579,7 @@ _Static_assert(offsetof(RinVmAbiRequestV1, interrupt_vector) == 96, "RinVmAbiReq
 _Static_assert(offsetof(RinVmAbiRequestV1, reserved1) == 100, "RinVmAbiRequestV1.reserved1 ABI drift");
 _Static_assert(offsetof(RinVmAbiRequestV1, guest) == 104, "RinVmAbiRequestV1.guest ABI drift");
 _Static_assert(offsetof(RinVmAbiRequestV1, reserved) == 600, "RinVmAbiRequestV1.reserved ABI drift");
-_Static_assert(sizeof(RinVmAbiResponseV1) == 680, "RinVmAbiResponseV1 ABI drift");
+_Static_assert(sizeof(RinVmAbiResponseV1) == 688, "RinVmAbiResponseV1 ABI drift");
 _Static_assert(offsetof(RinVmAbiResponseV1, struct_size) == 0, "RinVmAbiResponseV1.struct_size ABI drift");
 _Static_assert(offsetof(RinVmAbiResponseV1, version) == 4, "RinVmAbiResponseV1.version ABI drift");
 _Static_assert(offsetof(RinVmAbiResponseV1, reserved0) == 6, "RinVmAbiResponseV1.reserved0 ABI drift");
@@ -4550,8 +4596,8 @@ _Static_assert(offsetof(RinVmAbiResponseV1, device_kind) == 64, "RinVmAbiRespons
 _Static_assert(offsetof(RinVmAbiResponseV1, reserved1) == 68, "RinVmAbiResponseV1.reserved1 ABI drift");
 _Static_assert(offsetof(RinVmAbiResponseV1, device_id) == 72, "RinVmAbiResponseV1.device_id ABI drift");
 _Static_assert(offsetof(RinVmAbiResponseV1, exit) == 80, "RinVmAbiResponseV1.exit ABI drift");
-_Static_assert(offsetof(RinVmAbiResponseV1, guest) == 152, "RinVmAbiResponseV1.guest ABI drift");
-_Static_assert(offsetof(RinVmAbiResponseV1, reserved) == 648, "RinVmAbiResponseV1.reserved ABI drift");
+_Static_assert(offsetof(RinVmAbiResponseV1, guest) == 160, "RinVmAbiResponseV1.guest ABI drift");
+_Static_assert(offsetof(RinVmAbiResponseV1, reserved) == 656, "RinVmAbiResponseV1.reserved ABI drift");
 _Static_assert(sizeof(RinVmDeviceRegistrationV1) == 56, "RinVmDeviceRegistrationV1 ABI drift");
 _Static_assert(offsetof(RinVmDeviceRegistrationV1, struct_size) == 0, "RinVmDeviceRegistrationV1.struct_size ABI drift");
 _Static_assert(offsetof(RinVmDeviceRegistrationV1, version) == 4, "RinVmDeviceRegistrationV1.version ABI drift");
@@ -4571,6 +4617,20 @@ _Static_assert(offsetof(RinVmVmmBootConfigV1, reserved1) == 12, "RinVmVmmBootCon
 _Static_assert(offsetof(RinVmVmmBootConfigV1, entry_address) == 16, "RinVmVmmBootConfigV1.entry_address ABI drift");
 _Static_assert(offsetof(RinVmVmmBootConfigV1, stack_address) == 24, "RinVmVmmBootConfigV1.stack_address ABI drift");
 _Static_assert(offsetof(RinVmVmmBootConfigV1, initial_state) == 32, "RinVmVmmBootConfigV1.initial_state ABI drift");
+_Static_assert(sizeof(RinVmLinuxBootInfoV1) == 80, "RinVmLinuxBootInfoV1 ABI drift");
+_Static_assert(offsetof(RinVmLinuxBootInfoV1, struct_size) == 0, "RinVmLinuxBootInfoV1.struct_size ABI drift");
+_Static_assert(offsetof(RinVmLinuxBootInfoV1, version) == 4, "RinVmLinuxBootInfoV1.version ABI drift");
+_Static_assert(offsetof(RinVmLinuxBootInfoV1, flags) == 6, "RinVmLinuxBootInfoV1.flags ABI drift");
+_Static_assert(offsetof(RinVmLinuxBootInfoV1, guest_mode) == 8, "RinVmLinuxBootInfoV1.guest_mode ABI drift");
+_Static_assert(offsetof(RinVmLinuxBootInfoV1, e820_entries) == 12, "RinVmLinuxBootInfoV1.e820_entries ABI drift");
+_Static_assert(offsetof(RinVmLinuxBootInfoV1, kernel_address) == 16, "RinVmLinuxBootInfoV1.kernel_address ABI drift");
+_Static_assert(offsetof(RinVmLinuxBootInfoV1, kernel_size) == 24, "RinVmLinuxBootInfoV1.kernel_size ABI drift");
+_Static_assert(offsetof(RinVmLinuxBootInfoV1, kernel_init_size) == 32, "RinVmLinuxBootInfoV1.kernel_init_size ABI drift");
+_Static_assert(offsetof(RinVmLinuxBootInfoV1, initrd_address) == 40, "RinVmLinuxBootInfoV1.initrd_address ABI drift");
+_Static_assert(offsetof(RinVmLinuxBootInfoV1, initrd_size) == 48, "RinVmLinuxBootInfoV1.initrd_size ABI drift");
+_Static_assert(offsetof(RinVmLinuxBootInfoV1, boot_params_address) == 56, "RinVmLinuxBootInfoV1.boot_params_address ABI drift");
+_Static_assert(offsetof(RinVmLinuxBootInfoV1, command_line_address) == 64, "RinVmLinuxBootInfoV1.command_line_address ABI drift");
+_Static_assert(offsetof(RinVmLinuxBootInfoV1, entry_address) == 72, "RinVmLinuxBootInfoV1.entry_address ABI drift");
 #endif
 
 #endif /* RIN_SDK_CONTRACT_ABI_H */
