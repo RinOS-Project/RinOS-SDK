@@ -2038,7 +2038,7 @@ typedef struct RinVmExitV1 {
     uint8_t io_repeat;
 } RinVmExitV1;
 
-/* Versioned VM capability request copied from a caller. */
+/* Versioned VM capability request copied from a caller. timer_period_ns is nonzero only for a periodic VCPU timer. */
 typedef struct RinVmAbiRequestV1 {
     uint32_t struct_size;
     uint16_t version;
@@ -2060,7 +2060,8 @@ typedef struct RinVmAbiRequestV1 {
     uint32_t interrupt_vector;
     uint32_t reserved1;
     RinVmGuestStateV1 guest;
-    uint64_t reserved[4];
+    uint64_t timer_period_ns;
+    uint64_t reserved[3];
 } RinVmAbiRequestV1;
 
 /* Versioned VM capability response and partial output on operation failure. */
@@ -3326,7 +3327,8 @@ static_assert(offsetof(RinVmAbiRequestV1, timer_deadline_ns) == 88, "RinVmAbiReq
 static_assert(offsetof(RinVmAbiRequestV1, interrupt_vector) == 96, "RinVmAbiRequestV1.interrupt_vector ABI drift");
 static_assert(offsetof(RinVmAbiRequestV1, reserved1) == 100, "RinVmAbiRequestV1.reserved1 ABI drift");
 static_assert(offsetof(RinVmAbiRequestV1, guest) == 104, "RinVmAbiRequestV1.guest ABI drift");
-static_assert(offsetof(RinVmAbiRequestV1, reserved) == 600, "RinVmAbiRequestV1.reserved ABI drift");
+static_assert(offsetof(RinVmAbiRequestV1, timer_period_ns) == 600, "RinVmAbiRequestV1.timer_period_ns ABI drift");
+static_assert(offsetof(RinVmAbiRequestV1, reserved) == 608, "RinVmAbiRequestV1.reserved ABI drift");
 static_assert(sizeof(RinVmAbiResponseV1) == 688, "RinVmAbiResponseV1 ABI drift");
 static_assert(offsetof(RinVmAbiResponseV1, struct_size) == 0, "RinVmAbiResponseV1.struct_size ABI drift");
 static_assert(offsetof(RinVmAbiResponseV1, version) == 4, "RinVmAbiResponseV1.version ABI drift");
@@ -4578,7 +4580,8 @@ _Static_assert(offsetof(RinVmAbiRequestV1, timer_deadline_ns) == 88, "RinVmAbiRe
 _Static_assert(offsetof(RinVmAbiRequestV1, interrupt_vector) == 96, "RinVmAbiRequestV1.interrupt_vector ABI drift");
 _Static_assert(offsetof(RinVmAbiRequestV1, reserved1) == 100, "RinVmAbiRequestV1.reserved1 ABI drift");
 _Static_assert(offsetof(RinVmAbiRequestV1, guest) == 104, "RinVmAbiRequestV1.guest ABI drift");
-_Static_assert(offsetof(RinVmAbiRequestV1, reserved) == 600, "RinVmAbiRequestV1.reserved ABI drift");
+_Static_assert(offsetof(RinVmAbiRequestV1, timer_period_ns) == 600, "RinVmAbiRequestV1.timer_period_ns ABI drift");
+_Static_assert(offsetof(RinVmAbiRequestV1, reserved) == 608, "RinVmAbiRequestV1.reserved ABI drift");
 _Static_assert(sizeof(RinVmAbiResponseV1) == 688, "RinVmAbiResponseV1 ABI drift");
 _Static_assert(offsetof(RinVmAbiResponseV1, struct_size) == 0, "RinVmAbiResponseV1.struct_size ABI drift");
 _Static_assert(offsetof(RinVmAbiResponseV1, version) == 4, "RinVmAbiResponseV1.version ABI drift");
