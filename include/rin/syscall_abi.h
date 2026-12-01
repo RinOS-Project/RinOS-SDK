@@ -1548,6 +1548,7 @@ static inline uint32_t rin_syscall_arch_combine_support(
 #define RIN_SYS_INPUT_METHOD_SET_SUPPORT_X86_64_NATIVE        RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 #define RIN_SYS_INPUT_METHOD_SET_SUPPORT_X86_64_COMPAT32      RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
 /* diagnostic. */
+/* RinCrashHistoryQueryV1 version 2 is the legacy request shape and keeps retention_notice_pending zero; version 3 returns the durable pending-warning bit, including on an empty history page. RinCrashHistoryAckV1 reserved bit 0 acknowledges a warning only after crashd posts it; a stale sequence cannot regress the durable history cursor. */
 #define RIN_SYS_CRASH_SUMMARY_GET           0x801Du
 /* CRASH_SUMMARY_GET availability by kernel execution mode: 0=unsupported, 1=supported, 2=configuration-dependent. */
 #define RIN_SYS_CRASH_SUMMARY_GET_SUPPORT_X86_NATIVE           RIN_SYSCALL_ARCH_SUPPORT_SUPPORTED
