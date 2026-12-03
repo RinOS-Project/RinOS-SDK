@@ -1619,9 +1619,6 @@ typedef struct RinManagementPartitionInfoV1 {
     uint8_t name[64];
     uint8_t filesystem_name[32];
     uint8_t mount_path[56];
-    /* RinFS filesystem UUID (superblock s_uuid) for a RinFS partition, zero
-     * otherwise. It matches the volume_id of the drive-letter table entry for
-     * the same mount, which is how a partition row is tied to its letter. */
     uint8_t filesystem_uuid[16];
 } RinManagementPartitionInfoV1;
 
@@ -2950,7 +2947,7 @@ static_assert(offsetof(RinManagementDiskInfoV1, filesystem_mask) == 76, "RinMana
 static_assert(offsetof(RinManagementDiskInfoV1, name) == 80, "RinManagementDiskInfoV1.name ABI drift");
 static_assert(offsetof(RinManagementDiskInfoV1, model) == 144, "RinManagementDiskInfoV1.model ABI drift");
 static_assert(offsetof(RinManagementDiskInfoV1, disk_guid) == 240, "RinManagementDiskInfoV1.disk_guid ABI drift");
-static_assert(sizeof(RinManagementPartitionInfoV1) == 256, "RinManagementPartitionInfoV1 ABI drift");
+static_assert(sizeof(RinManagementPartitionInfoV1) == 272, "RinManagementPartitionInfoV1 ABI drift");
 static_assert(offsetof(RinManagementPartitionInfoV1, struct_size) == 0, "RinManagementPartitionInfoV1.struct_size ABI drift");
 static_assert(offsetof(RinManagementPartitionInfoV1, version) == 4, "RinManagementPartitionInfoV1.version ABI drift");
 static_assert(offsetof(RinManagementPartitionInfoV1, filesystem) == 6, "RinManagementPartitionInfoV1.filesystem ABI drift");
@@ -2968,6 +2965,7 @@ static_assert(offsetof(RinManagementPartitionInfoV1, type_guid) == 88, "RinManag
 static_assert(offsetof(RinManagementPartitionInfoV1, name) == 104, "RinManagementPartitionInfoV1.name ABI drift");
 static_assert(offsetof(RinManagementPartitionInfoV1, filesystem_name) == 168, "RinManagementPartitionInfoV1.filesystem_name ABI drift");
 static_assert(offsetof(RinManagementPartitionInfoV1, mount_path) == 200, "RinManagementPartitionInfoV1.mount_path ABI drift");
+static_assert(offsetof(RinManagementPartitionInfoV1, filesystem_uuid) == 256, "RinManagementPartitionInfoV1.filesystem_uuid ABI drift");
 static_assert(sizeof(RinManagementPartitionMutationV1) == 128, "RinManagementPartitionMutationV1 ABI drift");
 static_assert(offsetof(RinManagementPartitionMutationV1, struct_size) == 0, "RinManagementPartitionMutationV1.struct_size ABI drift");
 static_assert(offsetof(RinManagementPartitionMutationV1, version) == 4, "RinManagementPartitionMutationV1.version ABI drift");
@@ -4204,7 +4202,6 @@ _Static_assert(offsetof(RinManagementDiskInfoV1, name) == 80, "RinManagementDisk
 _Static_assert(offsetof(RinManagementDiskInfoV1, model) == 144, "RinManagementDiskInfoV1.model ABI drift");
 _Static_assert(offsetof(RinManagementDiskInfoV1, disk_guid) == 240, "RinManagementDiskInfoV1.disk_guid ABI drift");
 _Static_assert(sizeof(RinManagementPartitionInfoV1) == 272, "RinManagementPartitionInfoV1 ABI drift");
-_Static_assert(offsetof(RinManagementPartitionInfoV1, filesystem_uuid) == 256, "RinManagementPartitionInfoV1.filesystem_uuid ABI drift");
 _Static_assert(offsetof(RinManagementPartitionInfoV1, struct_size) == 0, "RinManagementPartitionInfoV1.struct_size ABI drift");
 _Static_assert(offsetof(RinManagementPartitionInfoV1, version) == 4, "RinManagementPartitionInfoV1.version ABI drift");
 _Static_assert(offsetof(RinManagementPartitionInfoV1, filesystem) == 6, "RinManagementPartitionInfoV1.filesystem ABI drift");
@@ -4222,6 +4219,7 @@ _Static_assert(offsetof(RinManagementPartitionInfoV1, type_guid) == 88, "RinMana
 _Static_assert(offsetof(RinManagementPartitionInfoV1, name) == 104, "RinManagementPartitionInfoV1.name ABI drift");
 _Static_assert(offsetof(RinManagementPartitionInfoV1, filesystem_name) == 168, "RinManagementPartitionInfoV1.filesystem_name ABI drift");
 _Static_assert(offsetof(RinManagementPartitionInfoV1, mount_path) == 200, "RinManagementPartitionInfoV1.mount_path ABI drift");
+_Static_assert(offsetof(RinManagementPartitionInfoV1, filesystem_uuid) == 256, "RinManagementPartitionInfoV1.filesystem_uuid ABI drift");
 _Static_assert(sizeof(RinManagementPartitionMutationV1) == 128, "RinManagementPartitionMutationV1 ABI drift");
 _Static_assert(offsetof(RinManagementPartitionMutationV1, struct_size) == 0, "RinManagementPartitionMutationV1.struct_size ABI drift");
 _Static_assert(offsetof(RinManagementPartitionMutationV1, version) == 4, "RinManagementPartitionMutationV1.version ABI drift");
