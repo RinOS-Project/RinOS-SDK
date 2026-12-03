@@ -86,7 +86,11 @@ typedef enum RinNTServiceResult {
     RINNT_SERVICE_ERROR_CORRUPT = -1215,
     RINNT_SERVICE_ERROR_NOT_SUPPORTED = -1216,
     RINNT_SERVICE_ERROR_COMMIT_UNKNOWN = -1217,
-    RINNT_SERVICE_ERROR_EXISTS = -1218
+    RINNT_SERVICE_ERROR_EXISTS = -1218,
+    /* A case-insensitive name matches more than one stored spelling. The
+     * operation fails closed; callers that can recover may distinguish this
+     * from CORRUPT, which means the stored image itself is damaged. */
+    RINNT_SERVICE_ERROR_AMBIGUOUS = -1219
 } RinNTServiceResult;
 
 typedef enum RinNTServiceProcessStateV1 {
