@@ -1619,6 +1619,10 @@ typedef struct RinManagementPartitionInfoV1 {
     uint8_t name[64];
     uint8_t filesystem_name[32];
     uint8_t mount_path[56];
+    /* RinFS filesystem UUID (superblock s_uuid) for a RinFS partition, zero
+     * otherwise. It matches the volume_id of the drive-letter table entry for
+     * the same mount, which is how a partition row is tied to its letter. */
+    uint8_t filesystem_uuid[16];
 } RinManagementPartitionInfoV1;
 
 typedef struct RinManagementPartitionMutationV1 {
@@ -4199,7 +4203,8 @@ _Static_assert(offsetof(RinManagementDiskInfoV1, filesystem_mask) == 76, "RinMan
 _Static_assert(offsetof(RinManagementDiskInfoV1, name) == 80, "RinManagementDiskInfoV1.name ABI drift");
 _Static_assert(offsetof(RinManagementDiskInfoV1, model) == 144, "RinManagementDiskInfoV1.model ABI drift");
 _Static_assert(offsetof(RinManagementDiskInfoV1, disk_guid) == 240, "RinManagementDiskInfoV1.disk_guid ABI drift");
-_Static_assert(sizeof(RinManagementPartitionInfoV1) == 256, "RinManagementPartitionInfoV1 ABI drift");
+_Static_assert(sizeof(RinManagementPartitionInfoV1) == 272, "RinManagementPartitionInfoV1 ABI drift");
+_Static_assert(offsetof(RinManagementPartitionInfoV1, filesystem_uuid) == 256, "RinManagementPartitionInfoV1.filesystem_uuid ABI drift");
 _Static_assert(offsetof(RinManagementPartitionInfoV1, struct_size) == 0, "RinManagementPartitionInfoV1.struct_size ABI drift");
 _Static_assert(offsetof(RinManagementPartitionInfoV1, version) == 4, "RinManagementPartitionInfoV1.version ABI drift");
 _Static_assert(offsetof(RinManagementPartitionInfoV1, filesystem) == 6, "RinManagementPartitionInfoV1.filesystem ABI drift");
