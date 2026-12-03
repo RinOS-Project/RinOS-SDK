@@ -353,6 +353,10 @@ typedef struct RinNTServiceRegistryMutationResponseV1 {
 
 /* One drive-letter entry. The identity fields match WincompatVolumeMountIdentityV1
  * field for field, so a caller can pass them to a drive-letter SET unchanged. */
+/* reserved[0] bit 0 (RINNT_SERVICE_VOLUME_MOUNT_FLAG_PREFERENCE_MISSED) is set
+ * when the user's saved letter was taken by another volume and this volume got
+ * an automatic letter. All other reserved bytes must be zero. */
+#define RINNT_SERVICE_VOLUME_MOUNT_FLAG_PREFERENCE_MISSED 1u
 typedef struct RinNTServiceVolumeMountEntryV1 {
     uint8_t drive_letter;
     uint8_t reserved[7];
