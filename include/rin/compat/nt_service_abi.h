@@ -71,7 +71,15 @@ typedef enum RinNTServiceCommandV1 {
     /* Reads exactly the value whose key and name bytes match the request.
      * Same request shape as QUERY_REGISTRY_VALUE; key-path ambiguity still
      * fails closed. */
-    RINNT_SERVICE_COMMAND_QUERY_REGISTRY_VALUE_EXACT = 30
+    RINNT_SERVICE_COMMAND_QUERY_REGISTRY_VALUE_EXACT = 30,
+    /* Renames exactly one stored spelling of a value in the key. The request
+     * is RinNTServiceRegistryRequestV1: the name region holds the old spelling
+     * and the data region holds the new spelling's UTF-8 bytes, so
+     * data_length is bounded by RINNT_SERVICE_MAX_REGISTRY_VALUE_DATA_SIZE.
+     * value_type must be NONE and expected_generation nonzero. The new
+     * spelling must match no stored spelling (EXISTS otherwise). Values whose
+     * name or the new name carries ACL or internal semantics are refused. */
+    RINNT_SERVICE_COMMAND_RENAME_REGISTRY_VALUE_EXACT = 31
 } RinNTServiceCommandV1;
 
 typedef enum RinNTServiceResult {
