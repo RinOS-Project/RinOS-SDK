@@ -60,7 +60,10 @@ typedef enum RinNTServiceCommandV1 {
     RINNT_SERVICE_COMMAND_RENAME_REGISTRY_KEY = 24,
     RINNT_SERVICE_COMMAND_COPY_REGISTRY_TREE = 25,
     RINNT_SERVICE_COMMAND_HID_SENSOR_SET_POWER = 26,
-    RINNT_SERVICE_COMMAND_HID_SENSOR_GET_POWER_STATUS = 27
+    RINNT_SERVICE_COMMAND_HID_SENSOR_GET_POWER_STATUS = 27,
+    /* Returns the current drive-letter table for the caller's user session as
+     * RinNTServiceVolumeMountTableV1. The request payload is empty. */
+    RINNT_SERVICE_COMMAND_VOLUME_MOUNT_GET = 28
 } RinNTServiceCommandV1;
 
 typedef enum RinNTServiceResult {
@@ -101,6 +104,7 @@ typedef enum RinNTServiceProcessStateV1 {
 #define RINNT_SERVICE_FEATURE_REGISTRY_AUDIT UINT64_C(128)
 #define RINNT_SERVICE_FEATURE_REGISTRY_NOTIFY UINT64_C(256)
 #define RINNT_SERVICE_FEATURE_HID_SENSOR_POWER UINT64_C(512)
+#define RINNT_SERVICE_FEATURE_VOLUME_MOUNT_TABLE UINT64_C(1024)
 
 #define RINNT_SERVICE_XINPUT_MAX_USERS 4u
 #define RINNT_SERVICE_XINPUT_BUTTON_MASK UINT16_C(0xf3ff)
@@ -346,6 +350,33 @@ typedef struct RinNTServiceRegistryMutationResponseV1 {
     uint64_t hive_generation;
     uint64_t reserved;
 } RinNTServiceRegistryMutationResponseV1;
+
+/* One drive-letter entry. The identity fields match WincompatVolumeMountIdentityV1
+ * field for field, so a caller can pass them to a drive-letter SET unchanged. */
+typedef struct RinNTServiceVolumeMountEntryV1 {
+    uint8_t drive_letter;
+    uint8_t reserved[7];
+    uint8_t volume_id[16];
+    uint64_t mount_id;
+    uint64_t namespace_id;
+    uint64_t root_object_id;
+    uint64_t root_generation;
+    uint64_t mount_generation;
+} RinNTServiceVolumeMountEntryV1;
+
+/* Response for RINNT_SERVICE_COMMAND_VOLUME_MOUNT_GET. `catalog_generation`
+ * names the snapshot the entries were read from; a later table with a
+ * different value means the mapping changed. `entry_count` is at most 25. */
+#define RINNT_SERVICE_VOLUME_MOUNT_MAX_ENTRIES 25u
+typedef struct RinNTServiceVolumeMountTableV1 {
+    uint32_t struct_size;
+    uint32_t version;
+    uint64_t catalog_generation;
+    uint32_t entry_count;
+    uint32_t reserved;
+    RinNTServiceVolumeMountEntryV1
+        entries[RINNT_SERVICE_VOLUME_MOUNT_MAX_ENTRIES];
+} RinNTServiceVolumeMountTableV1;
 
 typedef struct RinNTServiceRegistryEnumerateRequestV1 {
     uint32_t struct_size;
