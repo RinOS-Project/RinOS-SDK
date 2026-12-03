@@ -67,7 +67,11 @@ typedef enum RinNTServiceCommandV1 {
     /* Deletes exactly the value whose key and name bytes match the request,
      * even when a case-fold sibling exists. Same request shape and authority
      * as DELETE_REGISTRY_VALUE; key-path ambiguity still fails closed. */
-    RINNT_SERVICE_COMMAND_DELETE_REGISTRY_VALUE_EXACT = 29
+    RINNT_SERVICE_COMMAND_DELETE_REGISTRY_VALUE_EXACT = 29,
+    /* Reads exactly the value whose key and name bytes match the request.
+     * Same request shape as QUERY_REGISTRY_VALUE; key-path ambiguity still
+     * fails closed. */
+    RINNT_SERVICE_COMMAND_QUERY_REGISTRY_VALUE_EXACT = 30
 } RinNTServiceCommandV1;
 
 typedef enum RinNTServiceResult {
