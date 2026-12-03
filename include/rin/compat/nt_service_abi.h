@@ -63,7 +63,11 @@ typedef enum RinNTServiceCommandV1 {
     RINNT_SERVICE_COMMAND_HID_SENSOR_GET_POWER_STATUS = 27,
     /* Returns the current drive-letter table for the caller's user session as
      * RinNTServiceVolumeMountTableV1. The request payload is empty. */
-    RINNT_SERVICE_COMMAND_VOLUME_MOUNT_GET = 28
+    RINNT_SERVICE_COMMAND_VOLUME_MOUNT_GET = 28,
+    /* Deletes exactly the value whose key and name bytes match the request,
+     * even when a case-fold sibling exists. Same request shape and authority
+     * as DELETE_REGISTRY_VALUE; key-path ambiguity still fails closed. */
+    RINNT_SERVICE_COMMAND_DELETE_REGISTRY_VALUE_EXACT = 29
 } RinNTServiceCommandV1;
 
 typedef enum RinNTServiceResult {
