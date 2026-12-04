@@ -53,6 +53,7 @@ extern "C" {
 #define RIN_COMPOSITOR_FEATURE_WORKSPACES UINT64_C(0x00040000)
 #define RIN_COMPOSITOR_FEATURE_PROTECTED_CONTENT UINT64_C(0x00080000)
 #define RIN_COMPOSITOR_FEATURE_GLOBAL_HOTKEYS UINT64_C(0x00100000)
+#define RIN_COMPOSITOR_FEATURE_SCREEN_CAPTURE UINT64_C(0x00200000)
 #define RIN_COMPOSITOR_MAX_WORKSPACES 32u
 
 #define RIN_COMPOSITOR_SURFACE_FLAG_CURSOR  UINT32_C(0x00000001)
@@ -157,6 +158,9 @@ enum RinCompositorMsgType {
     RIN_COMPOSITOR_UPDATE_CURSOR_SURFACE = 46,
     RIN_COMPOSITOR_REGISTER_GLOBAL_HOTKEY = 47,
     RIN_COMPOSITOR_UNREGISTER_GLOBAL_HOTKEY = 48,
+    RIN_COMPOSITOR_CAPTURE_BEGIN = 49,
+    RIN_COMPOSITOR_CAPTURE_FRAME = 50,
+    RIN_COMPOSITOR_CAPTURE_END = 51,
 };
 
 #define RIN_COMPOSITOR_GLOBAL_HOTKEY_VERSION UINT16_C(1)
@@ -196,6 +200,86 @@ typedef struct RinCompositorUnregisterGlobalHotkeyV1 {
     uint16_t flags;
     uint64_t token;
 } RinCompositorUnregisterGlobalHotkeyV1;
+
+/* Screen capture (FEATURE_SCREEN_CAPTURE). A capture session delivers
+ * composed frames for one target: a whole output or a single window.
+ * Frames are written by the Compositor into a shared-memory region the
+ * client creates and names in the begin request; the RPC payloads below
+ * carry only metadata. A session produces no pixels unless the platform
+ * capture authority has authorized it (consent plus capability), and
+ * protected surfaces are never delivered raw: inside an output frame
+ * they are redacted (FRAME_FLAG_REDACTED is set), and a protected window
+ * target is refused. */
+#define RIN_COMPOSITOR_CAPTURE_VERSION 1u
+#define RIN_COMPOSITOR_CAPTURE_TARGET_OUTPUT UINT32_C(1)
+#define RIN_COMPOSITOR_CAPTURE_TARGET_WINDOW UINT32_C(2)
+#define RIN_COMPOSITOR_CAPTURE_MODE_SINGLE UINT32_C(1)
+#define RIN_COMPOSITOR_CAPTURE_MODE_CONTINUOUS UINT32_C(2)
+#define RIN_COMPOSITOR_CAPTURE_FRAME_FLAG_REDACTED UINT32_C(0x00000001)
+#define RIN_COMPOSITOR_CAPTURE_FRAME_FLAG_DROPPED_BEFORE UINT32_C(0x00000002)
+#define RIN_COMPOSITOR_CAPTURE_FRAME_KNOWN_FLAGS \
+    (RIN_COMPOSITOR_CAPTURE_FRAME_FLAG_REDACTED | \
+     RIN_COMPOSITOR_CAPTURE_FRAME_FLAG_DROPPED_BEFORE)
+
+typedef struct RinCompositorCaptureBeginV1 {
+    uint32_t struct_size;
+    uint16_t version;
+    uint16_t reserved16;
+    uint32_t target_kind; /* RIN_COMPOSITOR_CAPTURE_TARGET_* */
+    uint32_t mode; /* RIN_COMPOSITOR_CAPTURE_MODE_* */
+    uint64_t target_id; /* output index or window surface id */
+    uint32_t max_frame_bytes; /* 0 selects the platform ceiling */
+    uint32_t reserved0;
+    char shm_name[RIN_SHM_NAME_MAX];
+    uint64_t shm_bytes;
+    uint64_t reserved[2];
+} RinCompositorCaptureBeginV1;
+
+typedef struct RinCompositorCaptureSessionV1 {
+    uint32_t struct_size;
+    uint16_t version;
+    uint16_t reserved16;
+    uint32_t session_id;
+    uint32_t width;
+    uint32_t height;
+    uint32_t pitch;
+    uint32_t format; /* 0=BGRA32, 1=RGBA32 */
+    uint32_t reserved0;
+    uint64_t reserved[2];
+} RinCompositorCaptureSessionV1;
+
+typedef struct RinCompositorCaptureFrameRequestV1 {
+    uint32_t struct_size;
+    uint16_t version;
+    uint16_t reserved16;
+    uint32_t session_id;
+    uint32_t reserved0;
+    uint64_t reserved[2];
+} RinCompositorCaptureFrameRequestV1;
+
+typedef struct RinCompositorCaptureFrameInfoV1 {
+    uint32_t struct_size;
+    uint16_t version;
+    uint16_t flags; /* low half of RIN_COMPOSITOR_CAPTURE_FRAME_FLAG_* */
+    uint32_t session_id;
+    uint32_t width;
+    uint32_t height;
+    uint32_t pitch;
+    uint32_t format; /* 0=BGRA32, 1=RGBA32 */
+    uint32_t bytes; /* valid bytes written into the shared region */
+    uint64_t sequence;
+    uint64_t timestamp_ns; /* monotonic clock */
+    uint64_t reserved[2];
+} RinCompositorCaptureFrameInfoV1;
+
+typedef struct RinCompositorCaptureEndV1 {
+    uint32_t struct_size;
+    uint16_t version;
+    uint16_t reserved16;
+    uint32_t session_id;
+    uint32_t reserved0;
+    uint64_t reserved[2];
+} RinCompositorCaptureEndV1;
 
 typedef struct RinCompositorHeader {
     uint32_t magic;
@@ -723,6 +807,16 @@ static_assert(sizeof(RinCompositorHeader) == 24u, "compositor header size");
 static_assert(sizeof(RinCompositorHelloV1) == 32u, "compositor hello size");
 static_assert(sizeof(RinCompositorAttachBuffersV2) == 168u,
               "compositor v2 attach size");
+static_assert(sizeof(RinCompositorCaptureBeginV1) == 120u,
+              "compositor capture begin size");
+static_assert(sizeof(RinCompositorCaptureSessionV1) == 48u,
+              "compositor capture session size");
+static_assert(sizeof(RinCompositorCaptureFrameRequestV1) == 32u,
+              "compositor capture frame request size");
+static_assert(sizeof(RinCompositorCaptureFrameInfoV1) == 64u,
+              "compositor capture frame info size");
+static_assert(sizeof(RinCompositorCaptureEndV1) == 32u,
+              "compositor capture end size");
 static_assert(sizeof(RinCompositorCommitV2) == 24u,
               "compositor v2 commit size");
 static_assert(sizeof(RinCompositorTextInputState) == 40u,
